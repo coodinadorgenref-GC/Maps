@@ -4303,7 +4303,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '28-nov · v114';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '28-nov · v115';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -10667,11 +10667,34 @@ const LISTA_GC_KEY = 'gc_lista_precios_v1';
 const LISTA_GC_TTL_MS = 3 * 60 * 1000;
 let listaGC = {};
 function avisarCotizador(){ try { if (window.Cotizador && window.Cotizador.refrescar) window.Cotizador.refrescar(); } catch(e){} }   // el cotizador abierto vuelve a calcular precios con lo recién cargado
-try { const c = JSON.parse(localStorage.getItem(LISTA_GC_KEY) || 'null'); if (c && c.datos) listaGC = c.datos; } catch(e){}
+let listaGCt = 0;   // cuándo se bajó la copia que se está usando
+try { const c = JSON.parse(localStorage.getItem(LISTA_GC_KEY) || 'null'); if (c && c.datos) { listaGC = c.datos; listaGCt = c.t || 0; } } catch(e){}
+
+/* Copia de la lista de precios en IndexedDB. El localStorage se comparte con el catálogo (~5 MB) y suele estar lleno:
+   ahí la copia no se guardaba y cada vez había que volver a bajar la lista completa (~10 s). IndexedDB no tiene ese límite. */
+const idbGC = (function(){
+  let dbP = null;
+  function abrir(){
+    if (!dbP) dbP = new Promise(function(res, rej){
+      try { const rq = indexedDB.open('gc_maps_cache', 1); rq.onupgradeneeded = function(){ rq.result.createObjectStore('kv'); }; rq.onsuccess = function(){ res(rq.result); }; rq.onerror = function(){ rej(rq.error); }; } catch(e){ rej(e); }
+    });
+    return dbP;
+  }
+  return {
+    get: function(k){ return abrir().then(function(db){ return new Promise(function(res){ const rq = db.transaction('kv').objectStore('kv').get(k); rq.onsuccess = function(){ res(rq.result || null); }; rq.onerror = function(){ res(null); }; }); }).catch(function(){ return null; }); },
+    set: function(k, v){ return abrir().then(function(db){ return new Promise(function(res){ const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = function(){ res(true); }; tx.onerror = tx.onabort = function(){ res(false); }; }); }).catch(function(){ return false; }); }
+  };
+})();
+if (!Object.keys(listaGC).length) idbGC.get(LISTA_GC_KEY).then(function(c){
+  if (!c || !c.datos || Object.keys(listaGC).length) return;
+  listaGC = c.datos; listaGCt = c.t || 0;
+  avisarCotizador();
+  try { if (!document.getElementById('ventaOverlay').hidden){ renderizarItemsVenta(); pintarResultadosVenta(); } } catch(e){}
+});
 
 async function sincronizarListaPreciosGC(){
   if (!navigator.onLine || !usuarioActual || !tokenActual) return;
-  try { const c = JSON.parse(localStorage.getItem(LISTA_GC_KEY) || 'null'); if (c && Date.now() - c.t < LISTA_GC_TTL_MS) return; } catch(e){}
+  if (listaGCt && Date.now() - listaGCt < LISTA_GC_TTL_MS && Object.keys(listaGC).length) return;
   try {
     const r = await fetch(LOGIN_API_URL, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify({ action: 'obtenerPreciosCatalogo', correo: usuarioActual, token: tokenActual }) });
@@ -10682,8 +10705,8 @@ async function sincronizarListaPreciosGC(){
       const k = normSkuMaps(x.sku), p = Number(x.precio) || 0;
       if (k && p > 0) mapa[k] = { sku: String(x.sku).trim(), precio: p, producto: x.producto || '' };
     });
-    listaGC = mapa;
-    try { localStorage.setItem(LISTA_GC_KEY, JSON.stringify({ t: Date.now(), datos: mapa })); } catch(e){}
+    listaGC = mapa; listaGCt = Date.now();
+    idbGC.set(LISTA_GC_KEY, { t: listaGCt, datos: mapa }).then(function(ok){ if (ok) { try { localStorage.removeItem(LISTA_GC_KEY); } catch(e){} } else { try { localStorage.setItem(LISTA_GC_KEY, JSON.stringify({ t: listaGCt, datos: mapa })); } catch(e){} } });   // IndexedDB primero; si no se puede, el localStorage de antes
     avisarCotizador();
     if (!document.getElementById('ventaOverlay').hidden){ renderizarItemsVenta(); pintarResultadosVenta(); }
   } catch(e){ /* sin señal: se queda con la copia local */ }
