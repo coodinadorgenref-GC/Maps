@@ -250,6 +250,7 @@
     background:none; border:none; color:var(--text-dim); cursor:pointer; padding:4px;
   }
   .login-recordarme{ display:flex; align-items:center; gap:8px; height:16px; font-size:12px; line-height:16px; text-align:left; color:var(--text-dim); margin-bottom:16px; }
+  .login-nota{ font-size:11px; line-height:14px; color:var(--text-dim); text-align:left; margin:-8px 0 14px; }
   .login-recordarme input{ width:16px; height:16px; accent-color:var(--accent); cursor:pointer; }
   .login-btn{
     width:100%; background:var(--accent); color:var(--accent-ink); border:none; border-radius:12px;
@@ -1034,7 +1035,8 @@ html[data-theme="claro"] .text-dim, html[data-theme="claro"] .drawer-sub{ color:
         </button>
       </div>
     </div>
-    <label class="login-recordarme"><input type="checkbox" id="loginRecordarme"> Recuérdame en este dispositivo</label>
+    <label class="login-recordarme"><input type="checkbox" id="loginRecordarme"> Mantener la sesión abierta más tiempo</label>
+    <div class="login-nota">Este dispositivo siempre guarda tu acceso para entrar sin señal.</div>
     <button class="login-btn" id="loginBtn" type="submit">Entrar</button>
     </form>
   </div>
@@ -1463,7 +1465,7 @@ async function guardarCredencialOfflineMaps(identificador, codigo, perfil){
   const id = idNormMaps(identificador);
   const otras = leerCredencialesOfflineMaps().filter(c => c.id !== id).slice(-(CRED_OFFLINE_MAX_CUENTAS - 1));
   otras.push({ v:1, id, salt, huella, iter: CRED_OFFLINE_ITERACIONES, perfil, ts: Date.now() });
-  localStorage.setItem(CRED_OFFLINE_MAPS_KEY, JSON.stringify(otras));
+  if (!setItemSeguro(CRED_OFFLINE_MAPS_KEY, JSON.stringify(otras))) throw new Error('almacenamiento lleno');
 }
 /** Entrada local con la huella guardada. Devuelve { ok, mensaje }. */
 async function entrarSinSenalMaps(identificador, codigo){
@@ -1471,7 +1473,7 @@ async function entrarSinSenalMaps(identificador, codigo){
   const motivo = sinRed ? 'Sin señal.' : 'El servidor no responde (revisa tu señal o tus datos).';
   if(!(window.crypto && crypto.subtle)) return { ok:false, mensaje: motivo + ' Este navegador no permite guardar el acceso sin señal.' };
   const cred = leerCredencialesOfflineMaps().find(c => c.id === idNormMaps(identificador));
-  if(!cred) return { ok:false, mensaje: motivo + ' Este dispositivo todavía no tiene tu acceso guardado: entra una vez con señal y deja marcado «Recuérdame en este dispositivo».' };
+  if(!cred) return { ok:false, mensaje: motivo + ' Este dispositivo todavía no tiene tu acceso guardado: entra una vez con señal y quedará guardado para entrar sin conexión.' };
   let intentos = {}; try{ intentos = JSON.parse(localStorage.getItem(CRED_OFFLINE_INTENTOS_KEY) || '{}'); } catch(e){}
   if(intentos.hasta && Date.now() < intentos.hasta) return { ok:false, mensaje:'Demasiados intentos. Espera ' + Math.ceil((intentos.hasta - Date.now()) / 60000) + ' min o entra con señal.' };
   const huella = await huellaCodigoMaps(String(codigo), cred.salt, cred.iter || CRED_OFFLINE_ITERACIONES);
@@ -1557,8 +1559,9 @@ async function manejarInicioDeSesionMaps(){
       duracionSesionActualMapsMs = recordarme ? DURACION_RECORDARME_MAPS_MS : TIEMPO_EXPIRACION_SESION_MAPS_MS;
       guardarSesionMaps();
       // «Recuérdame»: queda guardado el acceso para poder entrar la próxima vez sin señal; sin la marca, se borra el de esta cuenta.
-      if(recordarme) guardarCredencialOfflineMaps(identificador, pin, { correo: usuarioActual, token: tokenActual, nombre: nombreActual, rol: rolActual, esAdmin: !!rs.esAdmin, esVendedor: !!rs.esVendedor, almacen: window.almacenCuentaMaps || "" }).catch(() => {});
-      else quitarCredencialOfflineMaps(identificador);
+      // El acceso para entrar sin señal se guarda SIEMPRE: «Recuérdame» solo alarga la sesión. Si no se pudo guardar, se avisa.
+      guardarCredencialOfflineMaps(identificador, pin, { correo: usuarioActual, token: tokenActual, nombre: nombreActual, rol: rolActual, esAdmin: !!rs.esAdmin, esVendedor: !!rs.esVendedor, almacen: window.almacenCuentaMaps || "" })
+        .catch(() => { try{ mostrarToast('No se pudo guardar tu acceso para entrar sin señal (almacenamiento del celular lleno). Libera espacio y vuelve a entrar con señal.'); }catch(e){} });
       pintarBadgeSesionMaps();
       document.getElementById("vistaLogin").hidden = true;
       iniciarControlDeSesionMaps();
@@ -1591,6 +1594,26 @@ function liberarEspacioLocalStorage(){
   CACHES_REGENERABLES_LS.forEach(k => { try{ if(localStorage.getItem(k) !== null){ localStorage.removeItem(k); n++; } }catch(e){} });
   return n;
 }
+/* ── Copias de datos para trabajar sin internet ──
+   El localStorage (~5 MB, compartido con el catálogo) se llena y las copias grandes no se guardaban: sin señal la app abría sin precios ni inventario.
+   Las copias grandes van a IndexedDB (sin ese límite). Si IndexedDB no está disponible se usa localStorage como antes. */
+const almacenGC = (function(){
+  let dbP = null;
+  function abrir(){
+    if (!dbP) dbP = new Promise(function(res, rej){
+      try { const rq = indexedDB.open('gc_maps_cache', 1); rq.onupgradeneeded = function(){ rq.result.createObjectStore('kv'); }; rq.onsuccess = function(){ res(rq.result); }; rq.onerror = function(){ rej(rq.error); }; } catch(e){ rej(e); }
+    });
+    return dbP;
+  }
+  function get(k){ return abrir().then(function(db){ return new Promise(function(res){ const rq = db.transaction('kv').objectStore('kv').get(k); rq.onsuccess = function(){ res(rq.result == null ? null : rq.result); }; rq.onerror = function(){ res(null); }; }); }).catch(function(){ return null; }); }
+  function set(k, v){ return abrir().then(function(db){ return new Promise(function(res){ const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = function(){ res(true); }; tx.onerror = tx.onabort = function(){ res(false); }; }); }).catch(function(){ return false; }); }
+  /** Lee la copia guardada y se la pasa a «aplicar» (sin bloquear el arranque). */
+  function cargar(k, aplicar){ get(k).then(function(c){ if (c != null) { try { aplicar(c); } catch(e){ console.warn('almacenGC.cargar', k, e); } } }); }
+  /** Guarda en IndexedDB y libera la copia vieja de localStorage; si IndexedDB falla, deja la de localStorage. */
+  function guardar(k, v){ return set(k, v).then(function(ok){ if (ok) { try { localStorage.removeItem(k); } catch(e){} } else { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} } return ok; }); }
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch(e){}   // pide que el navegador no borre estos datos por falta de espacio
+  return { get: get, set: set, cargar: cargar, guardar: guardar };
+})();
 function setItemSeguro(k, v){
   try{ localStorage.setItem(k, v); return true; }
   catch(e){
@@ -3200,6 +3223,7 @@ const VENDEDORES_API_CACHE_KEY = 'gc_vendedores_api_v1';
 
 async function cargarListaVendedores(){
   try{ const c = JSON.parse(localStorage.getItem(VENDEDORES_API_CACHE_KEY) || 'null'); if(c && Array.isArray(c.lista)) listaVendedores = c.lista; }catch(e){}
+  if(!listaVendedores.length){ const c2 = await almacenGC.get(VENDEDORES_API_CACHE_KEY); if(c2 && Array.isArray(c2.lista)) listaVendedores = c2.lista; }
   if(!navigator.onLine || !usuarioActual || !tokenActual) return;
   try{
     const r = await fetchConTimeout(LOGIN_API_URL, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain' },
@@ -3208,7 +3232,7 @@ async function cargarListaVendedores(){
     if(rs.sesionInvalida){ manejarSesionInvalidaMaps(rs.message); return; }
     if(!rs.success || !Array.isArray(rs.vendedores)) throw new Error(rs.message || 'Sin datos');
     listaVendedores = rs.vendedores.map(v => ({ correo: v.correo, nombre: v.nombre, agencia: v.agencia || '', permiso: v.permiso || '' }));
-    try{ localStorage.setItem(VENDEDORES_API_CACHE_KEY, JSON.stringify({ t: Date.now(), lista: listaVendedores })); }catch(e){}
+    almacenGC.guardar(VENDEDORES_API_CACHE_KEY, { t: Date.now(), lista: listaVendedores });
   } catch(err){
     mostrarToast(listaVendedores.length ? 'No se pudo actualizar la lista de vendedores; se muestra la última guardada' : 'No se pudo cargar la lista de vendedores (revisa tu señal)');
     console.error('cargarListaVendedores', err);
@@ -3741,6 +3765,11 @@ function cargarPreciosCacheLocal(){
   } catch(e){}
 }
 cargarPreciosCacheLocal();
+almacenGC.cargar(PRECIOS_RUTA_KEY, function(l){
+  if (!Array.isArray(l) || Object.keys(preciosCache).length) return;
+  l.forEach(function(p){ preciosCache[String(p.sku || '').trim()] = p; });
+  try { refrescarDatalistSkus(); } catch(e){}
+});
 
 // Refleja preciosCache como <option> de un <datalist> para que el input de
 // SKU en la venta sugiera lo que ya existe en el Sheet mientras se escribe.
@@ -3776,7 +3805,7 @@ async function sincronizarPreciosRuta(){
     const lista = await resp.json();
     preciosCache = {};
     lista.forEach(function(p){ preciosCache[String(p.sku || '').trim()] = p; });
-    localStorage.setItem(PRECIOS_RUTA_KEY, JSON.stringify(lista));
+    almacenGC.guardar(PRECIOS_RUTA_KEY, lista);
     refrescarDatalistSkus();
   } catch(err){
     // sin señal o el Web App no respondió: se sigue usando lo último en localStorage
@@ -4303,7 +4332,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '29-nov · v116';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '29-nov · v117';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -10319,6 +10348,11 @@ let inventarioGC = [];      // [{sku, producto, cantidad, ubicacion, precioUnita
 let apartadosGCPend = [];   // apartados pendientes (de todos, para calcular disponible)
 
 try{ const c = JSON.parse(localStorage.getItem(INV_GC_CACHE_KEY)); if(c){ inventarioGC = c.inv || []; apartadosGCPend = c.ap || []; } }catch(e){}
+almacenGC.cargar(INV_GC_CACHE_KEY, function(c){
+  if (inventarioGC.length || !c) return;
+  inventarioGC = c.inv || []; apartadosGCPend = c.ap || [];
+  try { refrescarDatalistSkus(); } catch(e){}
+});
 
 async function sincronizarInventarioGCSilencioso(){
   if(!navigator.onLine || !firebaseVentaRutaListo) return;
@@ -10329,7 +10363,7 @@ async function sincronizarInventarioGCSilencioso(){
     ]);
     inventarioGC = r[0].docs.map(function(d){ return d.data(); });
     apartadosGCPend = r[1].docs.map(function(d){ return d.data(); });
-    localStorage.setItem(INV_GC_CACHE_KEY, JSON.stringify({ inv: inventarioGC, ap: apartadosGCPend }));
+    almacenGC.guardar(INV_GC_CACHE_KEY, { inv: inventarioGC, ap: apartadosGCPend });
     refrescarDatalistSkus();
   } catch(e){ /* sin señal: se queda con la copia local */ }
 }
@@ -10589,11 +10623,16 @@ function _msFecha(v){
 
 /* ---------- Origen: sucursal · almacén (desde DATOS) ---------- */
 const EXISTENCIAS_ORIGEN_KEY = 'gc_existencias_origen_v2';
-try { const c = JSON.parse(localStorage.getItem(EXISTENCIAS_ORIGEN_KEY) || 'null'); if (c && c.datos) existenciasCatalogo = c.datos; } catch(e){}
+let existenciasT = 0;   // cuándo se bajó la copia en uso
+try { const c = JSON.parse(localStorage.getItem(EXISTENCIAS_ORIGEN_KEY) || 'null'); if (c && c.datos) { existenciasCatalogo = c.datos; existenciasT = c.t || 0; } } catch(e){}
+almacenGC.cargar(EXISTENCIAS_ORIGEN_KEY, function(c){
+  if (!c || !c.datos || Object.keys(existenciasCatalogo || {}).length) return;
+  existenciasCatalogo = c.datos; existenciasT = c.t || 0; avisarCotizador();
+});
 
 async function sincronizarExistenciasCatalogo(){
   if (!navigator.onLine || !usuarioActual || !tokenActual) return;
-  try { const c = JSON.parse(localStorage.getItem(EXISTENCIAS_ORIGEN_KEY) || 'null'); if (c && Date.now() - c.t < EXISTENCIAS_CAT_TTL_MS) return; } catch(e){}
+  if (existenciasT && Date.now() - existenciasT < EXISTENCIAS_CAT_TTL_MS && Object.keys(existenciasCatalogo || {}).length) return;
   try {
     const r = await fetch(LOGIN_API_URL, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify({ action: 'obtenerExistenciasOrigen', correo: usuarioActual, token: tokenActual }) });
@@ -10606,7 +10645,7 @@ async function sincronizarExistenciasCatalogo(){
     existenciasCatalogo = mapa;
     avisarCotizador();
     if (!document.getElementById('ventaOverlay').hidden){ renderizarItemsVenta(); pintarResultadosVenta(); }
-    try { localStorage.setItem(EXISTENCIAS_ORIGEN_KEY, JSON.stringify({ t: Date.now(), datos: mapa })); } catch(e){}
+    existenciasT = Date.now(); almacenGC.guardar(EXISTENCIAS_ORIGEN_KEY, { t: existenciasT, datos: mapa });
   } catch(e){ /* sin señal: se queda con la última copia */ }
 }
 function etiquetaOrigen(e){ return e.almacen ? (e.sucursal + ' · ' + e.almacen) : e.sucursal; }
@@ -10640,12 +10679,18 @@ function opcionesOrigenVenta(sku){
 
 /* ---------- Precios calculados (ahora con precio de mayoreo) ---------- */
 const PRECIOS_VENTA_KEY2 = 'gc_precios_venta_v3';
-try { const c = JSON.parse(localStorage.getItem(PRECIOS_VENTA_KEY2) || 'null'); if (c && c.datos) preciosCalculados = c.datos; } catch(e){}
+let preciosT = 0;
+try { const c = JSON.parse(localStorage.getItem(PRECIOS_VENTA_KEY2) || 'null'); if (c && c.datos) { preciosCalculados = c.datos; preciosT = c.t || 0; } } catch(e){}
+almacenGC.cargar(PRECIOS_VENTA_KEY2, function(c){
+  if (!c || !c.datos || Object.keys(preciosCalculados || {}).length) return;
+  preciosCalculados = c.datos; preciosT = c.t || 0;
+  try { if (!document.getElementById('ventaOverlay').hidden){ renderizarItemsVenta(); pintarResultadosVenta(); } } catch(e){}
+});
 
 async function sincronizarPreciosCalculados(){
   sincronizarListaPreciosGC();
   if (!navigator.onLine || !usuarioActual || !tokenActual) return;
-  try { const c = JSON.parse(localStorage.getItem(PRECIOS_VENTA_KEY2) || 'null'); if (c && Date.now() - c.t < PRECIOS_VENTA_TTL_MS) return; } catch(e){}
+  if (preciosT && Date.now() - preciosT < PRECIOS_VENTA_TTL_MS && Object.keys(preciosCalculados || {}).length) return;
   try {
     const r = await fetch(LOGIN_API_URL, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify({ action: 'obtenerPreciosVenta', correo: usuarioActual, token: tokenActual }) });
@@ -10657,7 +10702,7 @@ async function sincronizarPreciosCalculados(){
     });
     preciosCalculados = mapa;
     if (!document.getElementById('ventaOverlay').hidden){ renderizarItemsVenta(); pintarResultadosVenta(); }
-    try { localStorage.setItem(PRECIOS_VENTA_KEY2, JSON.stringify({ t: Date.now(), datos: mapa })); } catch(e){}
+    preciosT = Date.now(); almacenGC.guardar(PRECIOS_VENTA_KEY2, { t: preciosT, datos: mapa });
   } catch(e){ /* sin señal: se queda con la copia local */ }
 }
 
@@ -10672,19 +10717,7 @@ try { const c = JSON.parse(localStorage.getItem(LISTA_GC_KEY) || 'null'); if (c 
 
 /* Copia de la lista de precios en IndexedDB. El localStorage se comparte con el catálogo (~5 MB) y suele estar lleno:
    ahí la copia no se guardaba y cada vez había que volver a bajar la lista completa (~10 s). IndexedDB no tiene ese límite. */
-const idbGC = (function(){
-  let dbP = null;
-  function abrir(){
-    if (!dbP) dbP = new Promise(function(res, rej){
-      try { const rq = indexedDB.open('gc_maps_cache', 1); rq.onupgradeneeded = function(){ rq.result.createObjectStore('kv'); }; rq.onsuccess = function(){ res(rq.result); }; rq.onerror = function(){ rej(rq.error); }; } catch(e){ rej(e); }
-    });
-    return dbP;
-  }
-  return {
-    get: function(k){ return abrir().then(function(db){ return new Promise(function(res){ const rq = db.transaction('kv').objectStore('kv').get(k); rq.onsuccess = function(){ res(rq.result || null); }; rq.onerror = function(){ res(null); }; }); }).catch(function(){ return null; }); },
-    set: function(k, v){ return abrir().then(function(db){ return new Promise(function(res){ const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = function(){ res(true); }; tx.onerror = tx.onabort = function(){ res(false); }; }); }).catch(function(){ return false; }); }
-  };
-})();
+const idbGC = almacenGC;
 if (!Object.keys(listaGC).length) idbGC.get(LISTA_GC_KEY).then(function(c){
   if (!c || !c.datos || Object.keys(listaGC).length) return;
   listaGC = c.datos; listaGCt = c.t || 0;
@@ -10716,6 +10749,11 @@ async function sincronizarListaPreciosGC(){
 const PROMOS_KEY = 'gc_promociones_v1';
 let promocionesCache = {};
 try { const c = JSON.parse(localStorage.getItem(PROMOS_KEY) || 'null'); if (c && c.datos) promocionesCache = c.datos; } catch(e){}
+almacenGC.cargar(PROMOS_KEY, function(c){
+  if (!c || !c.datos || Object.keys(promocionesCache).length) return;
+  promocionesCache = c.datos; avisarCotizador();
+  try { if (!document.getElementById('ventaOverlay').hidden) renderizarItemsVenta(); } catch(e){}
+});
 
 async function sincronizarPromociones(){
   if (!SHEET_ENDPOINT || !navigator.onLine) return;
@@ -10729,7 +10767,7 @@ async function sincronizarPromociones(){
       if (k && (Number(p.minMayoreo) >= 2 || Number(p.precioUnitario) > 0)) mapa[k] = p;
     });
     promocionesCache = mapa;
-    try { localStorage.setItem(PROMOS_KEY, JSON.stringify({ t: Date.now(), datos: mapa })); } catch(e){}
+    almacenGC.guardar(PROMOS_KEY, { t: Date.now(), datos: mapa });
     avisarCotizador();
     if (!document.getElementById('ventaOverlay').hidden) renderizarItemsVenta();
   } catch(e){ /* sin señal: se queda con la copia local */ }
@@ -10744,7 +10782,7 @@ async function sincronizarPreciosRuta(){
     const lista = await resp.json();
     preciosCache = {};
     lista.forEach(function(p){ preciosCache[String(p.sku || '').trim()] = p; });
-    localStorage.setItem(PRECIOS_RUTA_KEY, JSON.stringify(lista));
+    almacenGC.guardar(PRECIOS_RUTA_KEY, lista);
     refrescarDatalistSkus();
   } catch(err){ /* sin señal: se usa lo último guardado */ }
 }
@@ -11253,6 +11291,11 @@ const KITS_KEY = 'gc_kits_v1';
 let kitsCache = { kits: [], items: [] };
 let kitModal = { kitId: null, cants: {} };
 try { const c = JSON.parse(localStorage.getItem(KITS_KEY) || 'null'); if (c && c.datos) kitsCache = c.datos; } catch(e){}
+almacenGC.cargar(KITS_KEY, function(c){
+  if (!c || !c.datos || (kitsCache.kits || []).length) return;
+  kitsCache = c.datos;
+  try { _actualizarClaseKits(); } catch(e){}
+});
 
 function _kitPct(k){
   let n = Number(String(k && k.descuentoPct != null ? k.descuentoPct : '').replace(/[%\s]/g, ''));
@@ -11284,7 +11327,7 @@ async function sincronizarKits(){
     // Si el servidor aún no conoce este recurso devuelve otra hoja: se ignora y se conserva la copia local.
     if (kits.length && !kitsOk.length) return;
     kitsCache = { kits: kitsOk, items: items.filter(function(i){ return i && i.kitId && i.sku; }) };
-    try { localStorage.setItem(KITS_KEY, JSON.stringify({ t: Date.now(), datos: kitsCache })); } catch(e){}
+    almacenGC.guardar(KITS_KEY, { t: Date.now(), datos: kitsCache });
     _actualizarClaseKits();
   } catch(e){ /* sin señal: se queda con la copia local */ }
 }
@@ -11300,6 +11343,10 @@ const DESC_BAJAJ_KEY = 'gc_desc_bajaj_v1';
 const DESC_BAJAJ_DEFECTO = [ { montoMinimo: 1000, porcentaje: 5 }, { montoMinimo: 5000, porcentaje: 10 } ]; // solo mientras la hoja no responde
 let descBajajCache = null; // null = aún no llega la hoja
 try { const c = JSON.parse(localStorage.getItem(DESC_BAJAJ_KEY) || 'null'); if (c && Array.isArray(c.datos)) descBajajCache = c.datos; } catch(e){}
+almacenGC.cargar(DESC_BAJAJ_KEY, function(c){
+  if (!c || !Array.isArray(c.datos) || descBajajCache !== null) return;
+  descBajajCache = c.datos; avisarCotizador();
+});
 
 function _pctDescBajaj(v){
   let n = Number(String(v == null ? '' : v).replace(/[%\s]/g, ''));
@@ -11336,7 +11383,7 @@ async function sincronizarDescuentosBajaj(){
     // Si el servidor aún no conoce este recurso devuelve otra hoja: se ignora y se conserva lo que ya había.
     if (lista.length && !ok.length) return;
     descBajajCache = ok;
-    try { localStorage.setItem(DESC_BAJAJ_KEY, JSON.stringify({ t: Date.now(), datos: ok })); } catch(e){}
+    almacenGC.guardar(DESC_BAJAJ_KEY, { t: Date.now(), datos: ok });
     avisarCotizador();
     if (!document.getElementById('ventaOverlay').hidden) renderizarItemsVenta();
   } catch(e){ /* sin señal: se queda con la copia local */ }
