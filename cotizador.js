@@ -417,6 +417,22 @@ input[data-campo="costoML"]::-webkit-outer-spin-button,input[data-campo="costoML
 .cz-ped{margin:6px 0 0;padding-top:6px;border-top:1px solid var(--line)}
 .cz-ped code{font-weight:700;user-select:all}
 .cz-ped a{color:var(--accent)}
+.cz-pv{margin:12px 0 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+.cz-pv[hidden]{display:none}
+.cz-pv-top{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;line-height:1.3}
+.cz-pv-top svg{color:var(--ochre);flex:none;width:18px;height:18px}
+.cz-pv-ls{margin:8px 0 0;padding:0;list-style:none;max-height:132px;overflow-y:auto;overscroll-behavior:contain;font-size:13px}
+.cz-pv-ls li{display:flex;gap:10px;justify-content:space-between;align-items:baseline;padding:6px 0;border-top:1px solid var(--line)}
+.cz-pv-ls li:first-child{border-top:0}
+.cz-pv-ls code{font-weight:700;font-size:12px;color:var(--text-dim);white-space:nowrap}
+.cz-pv .cz-campo{margin:12px 0 0}
+.cz-pv-monto{position:relative}
+.cz-pv-monto>b,.cz-pv-monto>i{position:absolute;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--text-dim)}
+.cz-pv-monto>b{left:12px;font-weight:600}
+.cz-pv-monto>i{right:12px;font-style:normal;font-size:12px;font-weight:600}
+.cz-campo .cz-pv-monto input{padding-left:26px;padding-right:54px}
+.cz-pv-rap{display:flex;gap:8px;margin-top:8px}
+.cz-campo select[aria-invalid="true"]{border-color:var(--danger)}
 .cz-copiar{min-height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:600 12px/1 inherit;cursor:pointer}
 #cv-pedidos .cz-peds{margin:0 0 10px}
 .cz-cv{z-index:2650}
@@ -1487,24 +1503,99 @@ function pintarHistorial() {
   const hayMas = histPag * histPorPag < histTotal; $('cz-hist-pag').hidden = !(histPag > 1 || hayMas);
   $('cz-hist-ant').disabled = histPag <= 1; $('cz-hist-sig').disabled = !hayMas;
 }
+/** Sucursales que pueden pedir a Vento (columna C de la hoja de pedidos; las mismas que valida el servidor). */
+const SUCURSALES_VENTO = ['CARABELA V1', 'CAUCEL VENTO', 'PISTE VENTO', 'TICUL VENTO', 'TIZIMIN VENTO', 'UMAN VENTO'];
+/** Líneas que viajan a la hoja de pedidos de Vento: bajo pedido con número de parte, en cotizaciones de VENTO o CARABELA (igual que el servidor). */
+function lineasVento(c) {
+  const ag = String((c && c.agencia) || '').trim().toUpperCase();
+  if (ag !== 'VENTO' && ag !== 'CARABELA') return [];
+  return ((c && c.items) || []).filter(it => it && it.tipo === 'pedido' && String(it.numeroParte || '').trim());
+}
+/** Bloque «Pedido a Vento» del panel de estado: se muestra al elegir Pedido. Según la cotización dice qué se enviará, que ya se envió o que no hay nada que enviar. */
+function bloquePedidoVentoHtml(c) {
+  const ls = lineasVento(c), env = (c.seguimiento || {}).pedidoVento, n = ls.length, otras = pedidosDeCot(c).length - n;
+  const plural = (k, u, p) => k + ' ' + (k === 1 ? u : p);
+  if (env) {
+    return '<div class="cz-pv" id="cz-pv" hidden><div class="cz-pv-top">' + IC.ok + '<span>Este pedido ya se envió a Vento</span></div>'
+      + '<p class="cz-ayuda">' + esc(String(env.fecha || '').slice(0, 16)) + (env.sucursal ? ' · ' + esc(env.sucursal) : '') + (env.filas ? ' · ' + plural(Number(env.filas), 'línea', 'líneas') : '') + '. No se vuelve a enviar.</p></div>';
+  }
+  if (!n) {
+    return '<div class="cz-pv" id="cz-pv" hidden><p class="cz-ayuda" style="margin:0">Esta cotización no tiene líneas bajo pedido de Vento con número de parte. Solo cambia el estado; no se envía nada a la hoja.</p></div>';
+  }
+  return '<div class="cz-pv" id="cz-pv" hidden>'
+    + '<div class="cz-pv-top">' + IC.camion + '<span>Se enviarán ' + plural(n, 'línea', 'líneas') + ' a la hoja de pedidos de Vento</span></div>'
+    + '<ul class="cz-pv-ls" aria-label="Líneas que se enviarán">' + ls.map(it => '<li><span>' + esc(it.cantidad || 1) + ' × ' + esc(it.descripcion || 'Refacción bajo pedido') + '</span><code>' + esc(String(it.numeroParte).trim()) + '</code></li>').join('') + '</ul>'
+    + (otras > 0 ? '<p class="cz-ayuda">' + plural(otras, 'línea bajo pedido sin número de parte', 'líneas bajo pedido sin número de parte') + ' (por ejemplo, de Mercado Libre) no se envía.</p>' : '')
+    + '<div class="cz-campo"><label for="cz-pv-ant">Anticipo del cliente</label>'
+    + '<div class="cz-pv-monto"><b aria-hidden="true">$</b><input id="cz-pv-ant" type="text" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="0.00" aria-required="true" aria-describedby="cz-pv-ant-ayuda cz-pv-ant-err"><i aria-hidden="true">MXN</i></div>'
+    + '<div class="cz-pv-rap"><button type="button" class="cz-sec" id="cz-pv-cero">Sin anticipo</button></div>'
+    + '<p class="cz-ayuda" id="cz-pv-ant-ayuda">Es el anticipo de toda la cotización y se registra una sola vez. Escribe 0 si no dejó.</p><p class="cz-err" id="cz-pv-ant-err" hidden></p></div>'
+    + '<div class="cz-campo"><label for="cz-pv-suc">Sucursal que solicita</label>'
+    + '<select id="cz-pv-suc" aria-describedby="cz-pv-suc-err"><option value="">La de mi cuenta</option>' + SUCURSALES_VENTO.map(x => '<option>' + x + '</option>').join('') + '</select>'
+    + '<p class="cz-err" id="cz-pv-suc-err" hidden></p></div></div>';
+}
 function cambiarEstadoPanel(c, alCambiar) {
+  const pendiente = lineasVento(c).length > 0 && !(c.seguimiento || {}).pedidoVento;   // Pedido con líneas de Vento por enviar: pide anticipo y sucursal
   $('cz-panel-cont').innerHTML = '<h2 id="cz-panel-titulo">Estado de ' + esc(c.folio) + '</h2><p class="cz-ayuda">Ahora: ' + esc(c.estado) + '</p>'
     + '<div class="cz-campo"><label for="cz-est-sel">Nuevo estado</label><select id="cz-est-sel">' + ESTADOS.map(e => '<option' + (e === c.estado ? ' selected' : '') + '>' + e + '</option>').join('') + '</select></div>'
     + '<div class="cz-campo" id="cz-motivo-caja" hidden><label for="cz-motivo">Motivo del rechazo</label><input id="cz-motivo" type="text" maxlength="200" autocomplete="off"><p class="cz-err" id="cz-motivo-err" hidden></p></div>'
+    + bloquePedidoVentoHtml(c)
     + '<p class="cz-ayuda">Vendido revisa la compatibilidad de cada SKU con la moto cotizada.</p>'
     + '<button type="button" class="cz-btn" id="cz-est-ok">Guardar estado</button><button type="button" class="cz-btn cz-sec2" id="cz-est-no">Cancelar</button>';
   $('cz-panel').hidden = false;
-  const sel = $('cz-est-sel'); sel.onchange = () => { $('cz-motivo-caja').hidden = sel.value !== 'Rechazado'; };
+  const sel = $('cz-est-sel'), ok = $('cz-est-ok'), pv = $('cz-pv'), ant = $('cz-pv-ant'), suc = $('cz-pv-suc');
+  const etiqueta = () => (sel.value === 'Pedido' && pendiente) ? 'Enviar pedido a Vento' : 'Guardar estado';
+  const marcar = (campo, errEl, msg) => {   // error junto al campo, enlazado con aria-describedby
+    errEl.textContent = msg || ''; errEl.hidden = !msg;
+    if (msg) campo.setAttribute('aria-invalid', 'true'); else campo.removeAttribute('aria-invalid');
+  };
+  const leerAnticipo = () => {   // mismas reglas que el servidor
+    const t = String(ant.value).replace(/[$,\s]/g, '');
+    if (t === '') return { error: 'Escribe el anticipo. Si no dejó, escribe 0 o toca «Sin anticipo».' };
+    if (!/^\d+(\.\d{1,2})?$/.test(t)) return { error: 'Usa solo números, por ejemplo 500 o 500.50.' };
+    if (Number(t) > 1000000) return { error: 'El anticipo es demasiado grande.' };
+    return { valor: t };
+  };
+  const alElegir = () => {
+    $('cz-motivo-caja').hidden = sel.value !== 'Rechazado';
+    if (pv) {
+      const ver = sel.value === 'Pedido'; const eraOculto = pv.hidden; pv.hidden = !ver;
+      if (ver && eraOculto) { const quieta = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; try { pv.scrollIntoView({ block: 'nearest', behavior: quieta ? 'auto' : 'smooth' }); } catch (e) {} }
+    }
+    ok.textContent = etiqueta();
+  };
+  sel.onchange = alElegir; alElegir();
+  if (pendiente) {
+    ant.addEventListener('input', () => { if (ant.getAttribute('aria-invalid') === 'true' && !leerAnticipo().error) marcar(ant, $('cz-pv-ant-err'), ''); });
+    ant.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } });
+    suc.addEventListener('change', () => marcar(suc, $('cz-pv-suc-err'), ''));
+    $('cz-pv-cero').onclick = () => { ant.value = '0'; marcar(ant, $('cz-pv-ant-err'), ''); };
+  }
   $('cz-est-no').onclick = cerrarPanel;
-  $('cz-est-ok').onclick = async () => {
-    const est = sel.value, motivo = $('cz-motivo').value.trim();
+  ok.onclick = async () => {
+    const est = sel.value, motivo = $('cz-motivo').value.trim(), datos = { motivo: motivo }, conPedido = est === 'Pedido' && pendiente;
     if (est === 'Rechazado' && motivo.length < 3) { const e = $('cz-motivo-err'); e.textContent = 'Escribe el motivo del rechazo.'; e.hidden = false; $('cz-motivo').setAttribute('aria-invalid', 'true'); $('cz-motivo').focus(); return; }
-    const b = $('cz-est-ok'); b.disabled = true; b.innerHTML = IC.girar + ' Guardando…';
+    if (conPedido) {
+      const a = leerAnticipo();
+      if (a.error) { marcar(ant, $('cz-pv-ant-err'), a.error); ant.focus(); return; }
+      datos.anticipo = a.valor; datos.sucursal = suc.value;
+    }
+    ok.disabled = true; ok.innerHTML = IC.girar + (conPedido ? ' Enviando…' : ' Guardando…');
     try {
-      const rs = await api('cambiarEstadoCotizacion', { folio: c.folio, estado: est, datos: { motivo: motivo } });
-      if (!rs.success) { toast(rs.message || 'No se pudo cambiar el estado.'); b.disabled = false; b.textContent = 'Guardar estado'; return; }
-      c.estado = rs.estado || est; if (rs.seguimiento) c.seguimiento = rs.seguimiento; cerrarPanel(); toast('Estado: ' + c.estado); (alCambiar || pintarHistorial)();
-    } catch (e) { b.disabled = false; b.textContent = 'Guardar estado'; }
+      const rs = await api('cambiarEstadoCotizacion', { folio: c.folio, estado: est, datos: datos });
+      if (!rs.success) {
+        ok.disabled = false; ok.textContent = etiqueta();
+        if (conPedido && (rs.pideSucursal || /sucursal/i.test(rs.message || ''))) { marcar(suc, $('cz-pv-suc-err'), rs.message || 'Elige la sucursal que solicita el pedido.'); suc.focus(); return; }
+        toast(rs.message || 'No se pudo cambiar el estado.'); return;
+      }
+      c.estado = rs.estado || est; if (rs.seguimiento) c.seguimiento = rs.seguimiento; cerrarPanel();
+      if (conPedido) {
+        const pe = rs.seguimiento && rs.seguimiento.pedidoVento;
+        toast(pe ? 'Pedido enviado a Vento: ' + pe.filas + (pe.filas === 1 ? ' línea' : ' líneas') + (pe.sucursal ? ' · ' + pe.sucursal : '')
+                 : 'Quedó en Pedido, pero el servidor aún no tiene la versión nueva: NO se envió a la hoja de Vento.');
+      } else toast('Estado: ' + c.estado);
+      (alCambiar || pintarHistorial)();
+    } catch (e) { ok.disabled = false; ok.textContent = etiqueta(); toast('No se pudo guardar. Revisa tu conexión.'); }
   };
   setTimeout(() => sel.focus(), 30);
 }
