@@ -424,6 +424,22 @@ input[data-campo="costoML"]::-webkit-outer-spin-button,input[data-campo="costoML
 .cz-pv-ls{margin:8px 0 0;padding:0;list-style:none;max-height:132px;overflow-y:auto;overscroll-behavior:contain;font-size:13px}
 .cz-pv-ls li{display:flex;gap:10px;justify-content:space-between;align-items:baseline;padding:6px 0;border-top:1px solid var(--line)}
 .cz-pv-ls li:first-child{border-top:0}
+.cz-pv-fs{margin:8px 0 0;padding:0;border:0;min-width:0}
+.cz-pv-fs legend{padding:0;margin:0 0 4px}
+.cz-pv-ls{max-height:none}
+.cz-pv-ls li{padding:0}
+.cz-pv-op{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:6px 0;cursor:pointer;touch-action:manipulation}
+.cz-pv-op input{flex:none;width:22px;height:22px;margin:0;accent-color:var(--accent)}
+.cz-pv-tx{min-width:0;font-size:14px;line-height:1.3}
+.cz-pv-tx small{display:block;color:var(--text-dim);font-size:12px}
+.cz-estl{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line);background:var(--surface);color:var(--text)}
+.cz-estl-por{border-color:var(--ochre);color:var(--text)}
+.cz-estl-solicitada,.cz-estl-comprada,.cz-estl-recibida{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.cz-estl-entregada{background:var(--surface-2);color:var(--text);border-color:var(--accent)}
+.cz-estl-cancelada{color:var(--text-dim);text-decoration:line-through}
+.cz-preant{margin:6px 0 0;text-align:right}
+#cz-ln-costo{-moz-appearance:textfield;appearance:textfield}
+#cz-ln-costo::-webkit-outer-spin-button,#cz-ln-costo::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .cz-pv-ls code{font-weight:700;font-size:12px;color:var(--text-dim);white-space:nowrap}
 .cz-pv .cz-campo{margin:12px 0 0}
 .cz-pv-monto{position:relative}
@@ -461,7 +477,7 @@ input[data-campo="costoML"]::-webkit-outer-spin-button,input[data-campo="costoML
 `;
 
 /* ───────────── Estado ───────────── */
-let lineas = [], seq = 0, seccion = 'VENTO', guardando = false, guardada = false, edicion = null, ultima = null, idResuelto = '', coincidencias = [];
+let lineas = [], seq = 0, seccion = 'VENTO', guardando = false, guardada = false, edicion = null, reemplazo = null, ultima = null, idResuelto = '', coincidencias = [];
 let motos = [], motosCargadas = false, borradorT = null;
 const CAMPOS = ['cz-cliente', 'cz-telefono', 'cz-moto', 'cz-anio', 'cz-vigencia', 'cz-buscador'];
 
@@ -519,7 +535,7 @@ const HTML = `
         <div class="cz-lista" id="cz-resultados" hidden></div></div>
       <div class="cz-oferta" id="cz-oferta" hidden role="status" aria-live="polite"></div>
       <div id="cz-lineas"></div>
-      <button type="button" class="cz-btn-linea" id="cz-add-pedido">+ Producto bajo pedido (número de parte o link de Mercado Libre)</button>
+      <button type="button" class="cz-btn-linea" id="cz-add-pedido">+ Producto bajo pedido</button>
     </fieldset>
     <div class="cz-pie">
       <div class="cz-bajaj" id="cz-bajaj" hidden role="status" aria-live="polite"></div>
@@ -580,7 +596,8 @@ function validarCampos() {
   if (anio && (!/^\d{4}$/.test(anio) || Number(anio) < 1950 || Number(anio) > new Date().getFullYear() + 1)) e.push(['cz-anio', 'El año debe ser de 4 números (por ejemplo 2022).']);
   if (vig && vig < iso(new Date())) e.push(['cz-vigencia', 'La vigencia no puede ser anterior a hoy.']);
   if (!lineas.length) e.push(['cz-buscador', 'Agrega al menos un producto.']);
-  else if (lineas.find(l => l.tipo === 'pedido' && !String(l.numeroParte).trim() && !String(l.linkML || '').trim())) e.push(['cz-buscador', 'Captura el número de parte o el link de Mercado Libre de cada producto bajo pedido.']);
+  else if (lineas.find(l => l.tipo === 'pedido' && ES_ML(l) && !linkMLValido(l.linkML))) e.push(['cz-buscador', 'Captura el link de Mercado Libre (empieza con https://) de cada producto que se pide ahí.']);
+  else if (lineas.find(l => l.tipo === 'pedido' && !ES_ML(l) && !String(l.numeroParte).trim())) e.push(['cz-buscador', 'Captura el número de parte de cada producto bajo pedido a Vento.']);
   return e;
 }
 const validarUno = id => { const hit = validarCampos().find(x => x[0] === id); errCampo(id, hit ? hit[1] : ''); };
@@ -674,12 +691,20 @@ function pintarResultados() {
 /* ───────────── Líneas ───────────── */
 /** Precio desde el costo de Mercado Libre: costo × 1.16 ÷ 0.85 (costo + IVA, con 15 % de margen sobre el precio final). */
 const precioDesdeCosto = c => { const n = Number(c); return n > 0 ? Math.round(n * 1.16 / 0.85 * 100) / 100 : 0; };
-const mlActivo = l => !!l && l.tipo === 'pedido' && Number(l.costoML) > 0 && !precioBloqueado(l);   // el precio bloqueado de VENTO (vendedores) manda sobre el costo
-const linkMLValido = v => /^https?:\/\/\S+$/i.test(String(v || '').trim());
+const ES_ML = l => !!l && l.pideEn === 'MERCADO LIBRE';   // «Se pide en»: Mercado Libre (por omisión, Vento)
+const mlActivo = l => !!l && l.tipo === 'pedido' && ES_ML(l) && Number(l.costoML) > 0;   // en Mercado Libre el precio sale del costo; la lista de Vento no aplica
+const linkMLValido = v => /^https:\/\/\S+\.\S+$/i.test(String(v || '').trim()) && String(v).trim().length <= 500;   // solo https (igual que el servidor)
 function detalleML(l) {
   const c = Number(l.costoML); if (!(c > 0)) return '';
-  if (precioBloqueado(l)) return 'El precio de VENTO está bloqueado: no se usa el costo.';
   return '';   // la fórmula (costo × 1.16 ÷ 0.85) se aplica sin mostrarse
+}
+/** Si la línea ya se cotizó con otro precio: «Cotizado antes $X · ahora $Y (+$Z)». */
+function textoPrecioAnterior(l) {
+  const ini = Number(l.precioInicial) || 0, ahora = precioLinea(l).valor;
+  if (!(ini > 0)) return '';
+  if (ahora === null || ahora === undefined) return 'Cotizado antes: ' + moneda(ini) + '.';
+  const d = Math.round((ahora - ini) * 100) / 100;
+  return 'Cotizado antes: ' + moneda(ini) + ' · ahora ' + moneda(ahora) + (d > 0 ? ' (sube ' + moneda(d) + ')' : d < 0 ? ' (baja ' + moneda(-d) + ')' : '');
 }
 /** Costo capturado: recalcula el precio aproximado de la línea. */
 function aplicarPrecioML(l) {
@@ -732,27 +757,31 @@ function pintarLineas() {
     const origen = (!ped && opc.length) ? '<div class="cz-campo" style="margin-top:8px"><label for="cz-or-' + l.id + '">Sale de</label><select id="cz-or-' + l.id + '" data-id="' + l.id + '" data-act="origen">'
       + opc.map(x => '<option value="' + esc(x.sucursal) + '"' + (x.sucursal === cur.sucursal ? ' selected' : '') + '>' + esc(x.sucursal) + ' (' + x.cantidad + ')' + '</option>').join('') + '</select>'
       + (cur.propia ? '<p class="cz-ayuda">' + (cur.mia ? '<span class="cz-badge cz-ok">' + IC.ok + ' Sin traspaso</span>' : '<span class="cz-badge cz-aten">' + IC.camion + ' Traspaso' + (cur.eta ? ' · llega en ' + esc(cur.eta) : '') + '</span>') + '</p>' : '') + '</div>' : '';
+    const ml = ped && ES_ML(l);
     const cabeza = ped
-      ? '<div style="flex:1;min-width:0"><div class="cz-campo"><label for="cz-np-' + l.id + '">Número de parte (solo lo ves tú; no sale en la hoja)</label>'
+      ? '<div style="flex:1;min-width:0"><div class="cz-campo"><label for="cz-og-' + l.id + '">Se pide en</label><select id="cz-og-' + l.id + '" data-id="' + l.id + '" data-campo="pideEn">'
+        + '<option value="VENTO"' + (ml ? '' : ' selected') + '>Vento</option><option value="MERCADO LIBRE"' + (ml ? ' selected' : '') + '>Mercado Libre</option></select></div>'
+        + '<div class="cz-campo"><label for="cz-np-' + l.id + '">' + (ml ? 'Número de parte (opcional)' : 'Número de parte') + ' (solo lo ves tú; no sale en la hoja)</label>'
         + '<input id="cz-np-' + l.id + '" data-id="' + l.id + '" data-campo="numeroParte" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + esc(l.numeroParte) + '">'
-        + '<p class="cz-ayuda" id="cz-vn-' + l.id + '" role="status" aria-live="polite">' + esc(l.vnTexto || '') + '</p></div>'
+        + (ml ? '' : '<p class="cz-ayuda" id="cz-vn-' + l.id + '" role="status" aria-live="polite">' + esc(l.vnTexto || '') + '</p>') + '</div>'
         + '<div class="cz-campo"><label for="cz-ds-' + l.id + '">Descripción</label><input id="cz-ds-' + l.id + '" data-id="' + l.id + '" data-campo="descripcion" type="text" autocomplete="off" value="' + esc(l.descripcion) + '"></div>'
-        + '<div class="cz-campo"><label for="cz-ml-' + l.id + '">Link de Mercado Libre (solo lo ves tú; no sale en la hoja)</label>'
-        + '<input id="cz-ml-' + l.id + '" data-id="' + l.id + '" data-campo="linkML" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://articulo.mercadolibre.com.mx/…" value="' + esc(l.linkML || '') + '">'
-        + '<p class="cz-ayuda" id="cz-mla-' + l.id + '">' + (linkMLValido(l.linkML) ? '<a href="' + esc(String(l.linkML).trim()) + '" target="_blank" rel="noopener noreferrer">Abrir publicación ↗</a>' : '') + '</p></div>'
-        + '<div class="cz-campo"><label for="cz-co-' + l.id + '">Costo en Mercado Libre (con envío, si aplica)</label>'
-        + '<input id="cz-co-' + l.id + '" data-id="' + l.id + '" data-campo="costoML" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(l.costoML || '') + '"' + (precioBloqueado(l) ? ' disabled' : '') + '>'
-        + '<p class="cz-ayuda" id="cz-cod-' + l.id + '" role="status" aria-live="polite">' + esc(detalleML(l)) + '</p></div>' + disp + '</div>'
+        + (ml ? '<div class="cz-campo"><label for="cz-ml-' + l.id + '">Link de Mercado Libre (solo lo ves tú; no sale en la hoja)</label>'
+          + '<input id="cz-ml-' + l.id + '" data-id="' + l.id + '" data-campo="linkML" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://articulo.mercadolibre.com.mx/…" value="' + esc(l.linkML || '') + '" aria-describedby="cz-mla-' + l.id + '">'
+          + '<p class="cz-ayuda" id="cz-mla-' + l.id + '">' + (linkMLValido(l.linkML) ? '<a href="' + esc(String(l.linkML).trim()) + '" target="_blank" rel="noopener noreferrer">Abrir publicación ↗</a>' : '') + '</p></div>'
+          + '<div class="cz-campo"><label for="cz-co-' + l.id + '">Costo en Mercado Libre (con envío, si aplica)</label>'
+          + '<input id="cz-co-' + l.id + '" data-id="' + l.id + '" data-campo="costoML" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(l.costoML || '') + '"></div>' : '')
+        + disp + '</div>'
       : '<div style="min-width:0"><div class="cz-desc">' + esc(l.descripcion || 'SKU ' + l.sku) + '</div><div class="cz-sku">' + esc(l.sku) + '</div>' + disp + avisoStock + avisosHtml(l.sku, true) + '<span id="cz-bjw-' + l.id + '">' + (p.bajaj ? chipBajaj(p.bajaj) : '') + '</span>' + origen + '</div>';
     const precioHtml = (!ped && p.lista)
       ? '<div class="cz-ayuda" style="margin:0" id="cz-cu-' + l.id + '">' + moneda(p.valor) + ' c/u</div><div class="cz-imp" id="cz-imp-' + l.id + '">' + moneda(p.valor * l.cantidad) + '</div>'
       : '<div class="cz-campo" style="margin:0"><label for="cz-pa-' + l.id + '">' + (ped ? 'Precio aproximado' : 'Sin precio en lista: captura uno') + '</label><input id="cz-pa-' + l.id + '" data-id="' + l.id + '" data-campo="precioAprox" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(l.precioAprox) + '"' + (precioBloqueado(l) ? ' readonly aria-readonly="true" title="Precio sugerido de VENTO: solo administración lo puede cambiar"' : (mlActivo(l) ? ' readonly aria-readonly="true" title="Calculado desde el costo de Mercado Libre: borra el costo para capturar el precio a mano"' : '')) + '></div>'
         + '<div class="cz-imp" id="cz-imp-' + l.id + '">' + (p.valor === null ? '—' : moneda(p.valor * l.cantidad)) + '</div>';
+    const preAnt = (ped && Number(l.precioInicial) > 0) ? '<p class="cz-ayuda cz-preant" id="cz-pi-' + l.id + '">' + esc(textoPrecioAnterior(l)) + '</p>' : '';
     return '<div class="cz-linea" id="cz-l-' + l.id + '"><div class="cz-linea-top">' + cabeza
       + '<button type="button" class="cz-quitar" data-id="' + l.id + '" data-act="quitar" aria-label="Quitar ' + esc(ped ? (l.numeroParte || 'producto bajo pedido') : l.sku) + '">' + IC.quitar + '</button></div>'
       + '<div class="cz-fila"><div class="cz-qty"><button type="button" aria-label="Menos" data-id="' + l.id + '" data-act="menos">−</button>'
       + '<input type="number" inputmode="numeric" min="1" max="9999" value="' + l.cantidad + '" aria-label="Cantidad" data-id="' + l.id + '" data-campo="cantidad">'
-      + '<button type="button" aria-label="Más" data-id="' + l.id + '" data-act="mas">+</button></div><div style="text-align:right">' + precioHtml + '</div></div></div>';
+      + '<button type="button" aria-label="Más" data-id="' + l.id + '" data-act="mas">+</button></div><div style="text-align:right">' + precioHtml + '</div></div>' + preAnt + '</div>';
   }).join('');
   actualizarImportes();
 }
@@ -782,13 +811,13 @@ function mostrarOferta(sku) {
   box.innerHTML = '<b>Ofrécelo al cliente</b>' + partes.join('<br>'); box.hidden = false;
 }
 function agregarPedido() {
-  lineas.push({ id: ++seq, tipo: 'pedido', sku: '', descripcion: '', disponibilidad: 'Bajo pedido', cantidad: 1, numeroParte: '', precioAprox: '' });
+  lineas.push({ id: ++seq, tipo: 'pedido', pideEn: 'VENTO', sku: '', descripcion: '', disponibilidad: 'Bajo pedido', cantidad: 1, numeroParte: '', precioAprox: '' });
   errGeneral(''); pintarLineas(); setTimeout(() => { const i = document.querySelector('#cz-l-' + seq + ' input[data-campo="numeroParte"]'); if (i) i.focus(); }, 30);
 }
 /** Precio sugerido de la lista de VENTO (bajo pedido): solo administración lo puede cambiar.
  *  Vendedores lo ven bloqueado; si la parte no está en la lista o no trae precio, se captura a mano. */
 const soyAdminReal = () => typeof esAdmin !== 'undefined' && esAdmin === true;   // en Maps esAdmin ya excluye a vendedores
-const precioBloqueado = l => !soyAdminReal() && !!l && l.tipo === 'pedido' && Number(l.precioVento) > 0;
+const precioBloqueado = l => !soyAdminReal() && !!l && l.tipo === 'pedido' && !ES_ML(l) && Number(l.precioVento) > 0;
 function aplicarBloqueoPrecio(l) {
   const pa = $('cz-pa-' + l.id); if (!pa) return;
   const b = precioBloqueado(l);
@@ -807,7 +836,7 @@ function buscarParte(id, soloBloquear) {
   _parteT[id] = setTimeout(async () => {
     const l0 = lineas.find(x => x.id === id); if (!l0) return;
     const np = String(l0.numeroParte || '').trim(), estado = t => { l0.vnTexto = t; const el = $('cz-vn-' + id); if (el) el.textContent = t; };
-    if (np.length < 3 || secDeLinea(l0) !== 'VENTO') { l0.precioVento = 0; aplicarBloqueoPrecio(l0); estado(''); return; }
+    if (np.length < 3 || secDeLinea(l0) !== 'VENTO' || ES_ML(l0)) { l0.precioVento = 0; aplicarBloqueoPrecio(l0); estado(''); return; }
     estado('Buscando en la lista de VENTO…');
     try {
       const rs = await api('consultarParteVento', { numeroParte: np });
@@ -1009,7 +1038,7 @@ const BORRADOR_DIAS = 7;
 const claveBorrador = sec => 'czBorrador:' + String(usuarioActual || '').toLowerCase() + ':' + (sec || seccion);
 const claveRespaldo = () => 'czRespaldo:' + String(usuarioActual || '').toLowerCase();
 function datosActuales() {
-  return { v: 1, t: Date.now(), sec: seccion, idCliente: idResuelto, idTexto: $('cz-idcliente').value, cliente: $('cz-cliente').value, telefono: $('cz-telefono').value, moto: $('cz-moto').value, anio: $('cz-anio').value, vigencia: $('cz-vigencia').value, desc: descActual(), lineas: lineas };
+  return { v: 1, t: Date.now(), sec: seccion, reemplaza: reemplazo ? reemplazo.folio : '', idCliente: idResuelto, idTexto: $('cz-idcliente').value, cliente: $('cz-cliente').value, telefono: $('cz-telefono').value, moto: $('cz-moto').value, anio: $('cz-anio').value, vigencia: $('cz-vigencia').value, desc: descActual(), lineas: lineas };
 }
 const borradorVacio = d => !d || (!d.idTexto && !String(d.cliente || '').trim() && !d.telefono && !String(d.moto || '').trim() && !d.anio && !(d.lineas || []).length);
 function borradorAhora() {
@@ -1045,16 +1074,18 @@ function recuperarRespaldo() {
 function descartarRespaldo() { try { localStorage.removeItem(claveRespaldo()); } catch (e) {} pintarRespaldo(); }
 const haceCuanto = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? 'hace ' + m + ' min' : m < 1440 ? 'hace ' + Math.round(m / 60) + ' h' : 'hace ' + Math.round(m / 1440) + ' d'; };
 function restaurarBorrador(d) {
+  if (d.reemplaza && !edicion) { reemplazo = { folio: d.reemplaza }; $('cz-titulo').textContent = 'Nueva versión de ' + d.reemplaza; $('cz-guardar').textContent = 'Guardar nueva versión'; $('cz-listo-titulo').textContent = 'Nueva versión guardada'; }
   $('cz-idcliente').value = d.idTexto || ''; idResuelto = d.idCliente || ''; $('cz-cliente').value = d.cliente || ''; $('cz-telefono').value = d.telefono || ''; $('cz-moto').value = d.moto || ''; $('cz-anio').value = d.anio || '';
   if (d.vigencia && d.vigencia >= iso(new Date())) $('cz-vigencia').value = d.vigencia;
   $('cz-descuento').value = String(_descPct(d.desc));
   lineas = (d.lineas || []).map(l => Object.assign({}, l, { id: ++seq }));
+  lineas.forEach(l => { if (l.tipo === 'pedido' && !l.pideEn) l.pideEn = (linkMLValido(l.linkML) || Number(l.costoML) > 0) ? 'MERCADO LIBRE' : 'VENTO'; });
   $('cz-borrador-hace').textContent = haceCuanto(d.t); $('cz-borrador').hidden = false; pintarLineas(); verificarBloqueosPrecio();
 }
 
 /* ───────────── Abrir / reiniciar / cerrar ───────────── */
 function reiniciar() {
-  lineas = []; guardada = false; edicion = null; idResuelto = '';
+  lineas = []; guardada = false; edicion = null; reemplazo = null; idResuelto = '';
   ['cz-cliente', 'cz-telefono', 'cz-moto', 'cz-anio', 'cz-idcliente', 'cz-buscador'].forEach(id => { $(id).value = ''; });
   $('cz-descuento').value = '0'; $('cz-vigencia').value = vigOmision(); $('cz-titulo').textContent = 'Nueva cotización'; $('cz-guardar').textContent = 'Guardar cotización'; $('cz-listo-titulo').textContent = 'Cotización guardada';
   $('cz-id-estado').textContent = 'Con el ID o el teléfono se traen el nombre y el teléfono.'; $('cz-id-resultados').hidden = true; $('cz-resultados').hidden = true; $('cz-resultados').innerHTML = ''; $('cz-oferta').hidden = true;
@@ -1098,15 +1129,40 @@ async function editar(c) {
   $('cz-moto').value = c.moto || ''; $('cz-anio').value = c.anio || ''; $('cz-vigencia').value = vigIso(c.vigencia) || vigOmision(); $('cz-descuento').value = String(descGuardado(c.folio));
   lineas = (c.items || []).map(it => {
     const cant = Math.max(1, Math.min(9999, Math.floor(Number(it.cantidad)) || 1));
-    if (it.tipo === 'pedido') return { id: ++seq, tipo: 'pedido', sku: '', descripcion: it.descripcion || '', disponibilidad: 'Bajo pedido', seccion: sec, cantidad: cant, numeroParte: it.numeroParte || '', linkML: it.linkML || '', costoML: Number(it.costoML) > 0 ? String(it.costoML) : '', precioAprox: Number(it.precio) > 0 ? String(it.precio) : '' };
+    if (it.tipo === 'pedido') return { id: ++seq, tipo: 'pedido', sku: '', descripcion: it.descripcion || '', disponibilidad: 'Bajo pedido', seccion: sec, cantidad: cant, numeroParte: it.numeroParte || '', lid: it.lid || '', pideEn: it.origen === 'MERCADO LIBRE' ? 'MERCADO LIBRE' : 'VENTO', precioInicial: Number(it.precioInicial) > 0 ? Number(it.precioInicial) : 0, linkML: it.linkML || '', costoML: Number(it.costoML) > 0 ? String(it.costoML) : '', precioAprox: Number(it.precio) > 0 ? String(it.precio) : '' };
     const info = infoSku(it.sku);
     return { id: ++seq, tipo: 'catalogo', sku: String(it.sku || ''), descripcion: it.descripcion || (info && info.nombre) || '', disponibilidad: it.disponibilidad || 'En existencia', seccion: it.seccion || (info && seccionDe(info)) || sec, cantidad: cant, origen: it.origen || '', precioAprox: it.precioAprox && Number(it.precio) > 0 ? String(it.precio) : '' };
   });
   pintarSecciones(); pintarLineas(); verificarBloqueosPrecio();
 }
+/** Nueva cotización que REEMPLAZA a otra (por ejemplo, cuando el costo real en Mercado Libre cambió el precio): trae los mismos datos y productos; al guardar, el servidor cierra la anterior. */
+async function reemplazar(c) {
+  if (!c || !c.folio) return;
+  if (((c.seguimiento || {}).reemplazadaPor)) { toast('Esta cotización ya fue reemplazada por ' + c.seguimiento.reemplazadaPor + '.'); return; }
+  if (tieneLineasVivasC(c)) { toast('Tiene productos ya solicitados: cancélalos en su seguimiento antes de reemplazarla.'); return; }
+  const sec = seccionDeAgencia(c.agencia); if (!puedeCotizarEn(sec)) { toast('Solo consulta: esa cotización es de otra sección.'); return; }
+  seccion = sec; reiniciar(); mostrar(); cerrarHistorial(true);
+  reemplazo = { folio: c.folio };
+  $('cz-titulo').textContent = 'Nueva versión de ' + c.folio; $('cz-guardar').textContent = 'Guardar nueva versión'; $('cz-listo-titulo').textContent = 'Nueva versión guardada';
+  $('cz-cliente').value = soloLetras(c.cliente || '').trim(); $('cz-telefono').value = soloDigitos(c.telefono || ''); $('cz-idcliente').value = c.idCliente || ''; idResuelto = c.idCliente || '';
+  $('cz-moto').value = c.moto || ''; $('cz-anio').value = c.anio || ''; $('cz-vigencia').value = vigOmision(); $('cz-descuento').value = String(descGuardado(c.folio));
+  lineas = (c.items || []).map(it => {
+    const cant = Math.max(1, Math.min(9999, Math.floor(Number(it.cantidad)) || 1));
+    if (it.tipo === 'pedido') return { id: ++seq, tipo: 'pedido', sku: '', descripcion: it.descripcion || '', disponibilidad: 'Bajo pedido', seccion: sec, cantidad: cant, numeroParte: it.numeroParte || '', pideEn: it.origen === 'MERCADO LIBRE' ? 'MERCADO LIBRE' : 'VENTO', precioInicial: Number(it.precio) > 0 ? Number(it.precio) : 0, linkML: it.linkML || '', costoML: Number(it.costoML) > 0 ? String(it.costoML) : '', precioAprox: Number(it.precio) > 0 ? String(it.precio) : '' };
+    const info = infoSku(it.sku);
+    return { id: ++seq, tipo: 'catalogo', sku: String(it.sku || ''), descripcion: it.descripcion || (info && info.nombre) || '', disponibilidad: it.disponibilidad || 'En existencia', seccion: it.seccion || (info && seccionDe(info)) || sec, cantidad: cant, origen: it.origen || '', precioAprox: '' };
+  });
+  pintarSecciones(); pintarLineas(); verificarBloqueosPrecio();
+  toast('Revisa precios y costos. Al guardar, ' + c.folio + ' queda reemplazada por la nueva.');
+}
 const seccionDeAgencia = a => { const t = String(a || '').toUpperCase(); return (t === 'SUZUKI' || t === 'BAJAJ') ? t : 'VENTO'; };
+/** Estado de una línea guardada: '' = por pedir · Solicitada · Comprada · Recibida · Entregada · Cancelada. */
+const estadoLineaC = it => (it && it.pedido && it.pedido.estado) || '';
+const tieneLineasVivasC = c => ((c && c.items) || []).some(it => it && it.tipo === 'pedido' && estadoLineaC(it) && estadoLineaC(it) !== 'Cancelada');
 function motivoNoEditable(c) {
   if (c.estado !== 'Borrador' && c.estado !== 'Enviada') return 'Solo se editan cotizaciones en Borrador o Enviada.';
+  if ((c.seguimiento || {}).reemplazadaPor) return 'Esta cotización fue reemplazada por ' + c.seguimiento.reemplazadaPor + '.';
+  if (tieneLineasVivasC(c)) return 'Ya tiene productos solicitados: haz una nueva versión (o cancela primero esas líneas).';
   if (String(c.agencia || '').toUpperCase() === 'GENERAL' || c.solicitudId || (c.origen && String(c.origen).toUpperCase() !== 'PISO')) return 'Esta cotización viene de una solicitud del cliente; se corrige desde el catálogo.';
   return '';
 }
@@ -1124,11 +1180,13 @@ async function guardar() {
       cliente: $('cz-cliente').value.trim(), telefono: $('cz-telefono').value, idCliente: idResuelto, moto: $('cz-moto').value.trim(), anio: $('cz-anio').value.trim(), vigencia: $('cz-vigencia').value || vigOmision(), descuentoPct: descActual(),
       agencia: edicion ? (edicion.base.agencia || agenciaAuto()) : agenciaAuto(), seccion: seccionPrincipal(), origen: 'PISO', app: 'maps',
       lineas: lineas.map(l => l.tipo === 'pedido'
-        ? { tipo: 'pedido', seccion: secDeLinea(l), cantidad: l.cantidad, numeroParte: l.numeroParte, descripcion: l.descripcion, precioAprox: l.precioAprox, linkML: String(l.linkML || '').trim(), costoML: Number(l.costoML) > 0 ? Number(l.costoML) : '' }
+        ? { tipo: 'pedido', seccion: secDeLinea(l), cantidad: l.cantidad, numeroParte: l.numeroParte, descripcion: l.descripcion, precioAprox: l.precioAprox, lid: l.lid || '', origen: ES_ML(l) ? 'MERCADO LIBRE' : 'VENTO',
+            linkML: ES_ML(l) ? String(l.linkML || '').trim() : '', costoML: (ES_ML(l) && Number(l.costoML) > 0) ? Number(l.costoML) : '' }
         : (() => { const o = origenActual(l), cur = o.cur; return { tipo: 'catalogo', sku: l.sku, seccion: secDeLinea(l), cantidad: l.cantidad, descripcion: l.descripcion, disponibilidad: l.disponibilidad, precioAprox: l.precioAprox,
             origen: cur ? cur.sucursal : '', traspaso: !!(cur && cur.propia && !cur.mia), eta: cur ? cur.eta : '' }; })())
     };
     const ed = edicion;
+    if (!ed && reemplazo) datos.reemplazaFolio = reemplazo.folio;   // nueva versión: el servidor cierra la anterior como «reemplazada»
     const rs = ed ? await api('editarCotizacion', { folio: ed.folio, datos: datos }) : await api('guardarCotizacion', { datos: datos });
     if (!rs.success) { errGeneral(rs.message || (ed ? 'No se pudieron guardar los cambios.' : 'No se pudo guardar la cotización.')); return; }
     guardada = true; borrarBorrador(); if (datos.moto && !motos.some(m => motoClave(m) === motoClave(datos.moto))) motos.push(datos.moto.toUpperCase());
@@ -1463,17 +1521,22 @@ async function cargarHistorial(pag) {
   } catch (e) { if (!/sesi/i.test(e.message || '')) info.textContent = 'No se pudo cargar. Revisa tu conexión.'; }
 }
 /** Tarjeta de una cotización (la usan el historial en modal y la pestaña «Historial» de Maps). Con `insignia` lleva la etiqueta COTIZACIÓN para distinguirla de las notas de venta. */
-/** Productos bajo pedido de una cotización, con lo que se necesita para pedirlos (número de parte, link de Mercado Libre, costo). Solo lo ve el vendedor; no sale en la hoja. */
+/** Productos bajo pedido de una cotización, con lo que se necesita para pedirlos y su estado. Solo lo ve el vendedor; no sale en la hoja. */
 const pedidosDeCot = c => ((c && c.items) || []).filter(it => it && it.tipo === 'pedido' && (String(it.numeroParte || '').trim() || linkMLValido(it.linkML)));
 function bloquePedidosHtml(c) {
   const ps = pedidosDeCot(c); if (!ps.length) return '';
+  const r = (c.seguimiento || {}).pedidos, vivas = r ? r.total - r.canceladas : 0;
   const cp = (txt, etiqueta) => '<button type="button" class="cz-copiar" data-h="copiar" data-txt="' + esc(txt) + '">' + etiqueta + '</button>';
-  return '<div class="cz-peds"><b>Para pedir (' + ps.length + ')</b>' + ps.map(it => {
+  return '<div class="cz-peds"><b>Bajo pedido (' + ps.length + ')' + (r && vivas ? ' · ' + r.solicitadas + ' de ' + vivas + ' solicitadas' : '') + '</b>' + ps.map(it => {
     const np = String(it.numeroParte || '').trim(), lk = linkMLValido(it.linkML) ? String(it.linkML).trim() : '', co = Number(it.costoML) > 0 ? Number(it.costoML) : 0, pr = Number(it.precio) > 0 ? Number(it.precio) : 0;
-    return '<div class="cz-ped"><div>' + esc(it.cantidad || 1) + ' × ' + esc(it.descripcion || 'Refacción bajo pedido') + '</div>'
+    const est = estadoLineaC(it), p = it.pedido || {}, cr = Number(p.costoReal) > 0 ? Number(p.costoReal) : 0;
+    return '<div class="cz-ped"><div><span class="cz-estl cz-estl-' + (est ? esc(est.toLowerCase()) : 'por') + '">' + esc(est || 'Por pedir') + '</span> ' + esc(it.cantidad || 1) + ' × ' + esc(it.descripcion || 'Refacción bajo pedido') + ' <small>· ' + origenTxt(it) + '</small></div>'
       + (np ? '<div>N.º de parte: <code>' + esc(np) + '</code> ' + cp(np, 'Copiar') + '</div>' : '')
       + (lk ? '<div><a data-h="link" href="' + esc(lk) + '" target="_blank" rel="noopener noreferrer">Abrir Mercado Libre ↗</a> ' + cp(lk, 'Copiar link') + '</div>' : '')
-      + ((co || pr) ? '<div class="cz-ayuda" style="margin:2px 0 0">' + (co ? 'Costo ' + moneda(co) : '') + (co && pr ? ' · ' : '') + (pr ? 'Cotizado ' + moneda(pr) + ' c/u' : '') + '</div>' : '') + '</div>';
+      + (p.noPedidoML ? '<div>N.º de pedido ML: <code>' + esc(p.noPedidoML) + '</code> ' + cp(p.noPedidoML, 'Copiar') + '</div>' : '')
+      + ((p.guia || p.fechaCompra) ? '<div class="cz-ayuda" style="margin:2px 0 0">' + (p.guia ? 'Guía: ' + esc(p.guia) : '') + (p.guia && p.fechaCompra ? ' · ' : '') + (p.fechaCompra ? 'Compra: ' + esc(p.fechaCompra) : '') + '</div>' : '')
+      + ((co || pr || cr) ? '<div class="cz-ayuda" style="margin:2px 0 0">' + [co ? 'Costo ' + moneda(co) : '', cr ? 'Costo real ' + moneda(cr) : '', pr ? 'Cotizado ' + moneda(pr) + ' c/u' : ''].filter(Boolean).join(' · ') + '</div>' : '')
+      + ((est && est !== 'Cancelada' && est !== 'Entregada' && it.lid) ? '<div style="margin-top:4px"><button type="button" class="cz-copiar" data-h="linea" data-lid="' + esc(it.lid) + '">Seguimiento</button></div>' : '') + '</div>';
   }).join('') + '</div>';
 }
 /** Copia al portapapeles (con respaldo para navegadores que no lo permiten). */
@@ -1483,17 +1546,20 @@ async function copiarTexto(t) {
   try { const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); document.body.removeChild(ta); toast(ok ? 'Copiado' : 'No se pudo copiar'); } catch (e) { toast('No se pudo copiar'); }
 }
 function tarjetaCot(c, insignia) {
-    const venc = vencida(c), editable = !motivoNoEditable(c) && puedeCotizarEn(seccionDeAgencia(c.agencia));
+    const venc = vencida(c), editable = !motivoNoEditable(c) && puedeCotizarEn(seccionDeAgencia(c.agencia)), sgc = c.seguimiento || {};
+    const deSolicitud = String(c.agencia || '').toUpperCase() === 'GENERAL' || c.solicitudId || (c.origen && String(c.origen).toUpperCase() !== 'PISO');
+    const puedeReemplazar = !editable && !sgc.reemplazadaPor && !deSolicitud && puedeCotizarEn(seccionDeAgencia(c.agencia));
     const tot = (c.total === '' || c.total == null) ? 'por confirmar' : moneda(c.total);
     return '<div class="cz-hcard" data-folio="' + esc(c.folio) + '">'
       + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>' + (insignia ? '<span class="cz-tipo cz-tipo-cot">COTIZACIÓN</span> ' : '') + esc(c.folio) + ' · ' + esc(c.cliente) + '</b><span class="cz-estado cz-e-' + esc(c.estado) + '">' + esc(c.estado) + '</span></div>'
       + '<div class="cz-sub"><span>' + esc(String(c.fecha || '').slice(0, 10)) + '</span><span>' + esc(c.moto || '') + (c.anio ? ' ' + esc(c.anio) : '') + '</span><span class="cz-precio">' + esc(tot) + '</span>'
       + (venc ? '<span class="cz-badge cz-aten">' + IC.aviso + ' Vencida</span>' : (vigIso(c.vigencia) ? '<span>Vigente hasta ' + esc(fechaCorta(c.vigencia)) + '</span>' : '')) + '</div>'
-      + '<div class="cz-sub">' + esc(c.vendedorNombre || '') + ' · ' + esc(c.agencia || '') + '</div>'
+      + '<div class="cz-sub">' + esc(c.vendedorNombre || '') + ' · ' + esc(c.agencia || '')
+      + (sgc.reemplazadaPor ? ' <span class="cz-badge cz-aten">' + IC.aviso + ' Reemplazada por ' + esc(sgc.reemplazadaPor) + '</span>' : '') + (sgc.reemplazaA ? ' <span>· Reemplaza a ' + esc(sgc.reemplazaA) + '</span>' : '') + '</div>'
       + bloquePedidosHtml(c)
       + '<div class="cz-acciones">'
       + '<button type="button" class="cz-prim" data-h="ver">Vista previa</button><button type="button" data-h="whats">WhatsApp</button>'
-      + (editable ? '<button type="button" data-h="editar">Editar</button>' : '')
+      + (editable ? '<button type="button" data-h="editar">Editar</button>' : '') + (puedeReemplazar ? '<button type="button" data-h="reemplazar">Nueva versión</button>' : '')
       + '<button type="button" data-h="estado">Cambiar estado</button>'
       + (c.estado !== 'Rechazado' ? '<button type="button" data-h="nota">Pasar a nota</button>' : '') + '</div></div>';
 }
@@ -1505,46 +1571,52 @@ function pintarHistorial() {
 }
 /** Sucursales que pueden pedir a Vento (columna C de la hoja de pedidos; las mismas que valida el servidor). */
 const SUCURSALES_VENTO = ['CARABELA V1', 'CAUCEL VENTO', 'PISTE VENTO', 'TICUL VENTO', 'TIZIMIN VENTO', 'UMAN VENTO'];
-/** Líneas que viajan a la hoja de pedidos de Vento: bajo pedido con número de parte, en cotizaciones de VENTO o CARABELA (igual que el servidor). */
-function lineasVento(c) {
-  const ag = String((c && c.agencia) || '').trim().toUpperCase();
-  if (ag !== 'VENTO' && ag !== 'CARABELA') return [];
-  return ((c && c.items) || []).filter(it => it && it.tipo === 'pedido' && String(it.numeroParte || '').trim());
+/** Productos bajo pedido de una cotización guardada. Solo se piden los de agencias VENTO o CARABELA (igual que el servidor). */
+const agenciaPideAVento = c => { const ag = String((c && c.agencia) || '').trim().toUpperCase(); return ag === 'VENTO' || ag === 'CARABELA'; };
+const lineasPedidoC = c => ((c && c.items) || []).filter(it => it && it.tipo === 'pedido');
+const origenTxt = it => it && it.origen === 'MERCADO LIBRE' ? 'Mercado Libre' : 'Vento';
+/** «Por pedir»: sin estado y con lo necesario (Vento: número de parte · Mercado Libre: link). */
+function lineasPorPedirC(c) {
+  if (!agenciaPideAVento(c)) return [];
+  return lineasPedidoC(c).filter(it => !estadoLineaC(it) && it.lid && (it.origen === 'MERCADO LIBRE' ? linkMLValido(it.linkML) : String(it.numeroParte || '').trim()));
 }
-/** Bloque «Pedido a Vento» del panel de estado: se muestra al elegir Pedido. Según la cotización dice qué se enviará, que ya se envió o que no hay nada que enviar. */
-function bloquePedidoVentoHtml(c) {
-  const ls = lineasVento(c), env = (c.seguimiento || {}).pedidoVento, n = ls.length, otras = pedidosDeCot(c).length - n;
-  const plural = (k, u, p) => k + ' ' + (k === 1 ? u : p);
-  if (env) {
-    return '<div class="cz-pv" id="cz-pv" hidden><div class="cz-pv-top">' + IC.ok + '<span>Este pedido ya se envió a Vento</span></div>'
-      + '<p class="cz-ayuda">' + esc(String(env.fecha || '').slice(0, 16)) + (env.sucursal ? ' · ' + esc(env.sucursal) : '') + (env.filas ? ' · ' + plural(Number(env.filas), 'línea', 'líneas') : '') + '. No se vuelve a enviar.</p></div>';
-  }
-  if (!n) {
-    return '<div class="cz-pv" id="cz-pv" hidden><p class="cz-ayuda" style="margin:0">Esta cotización no tiene líneas bajo pedido de Vento con número de parte. Solo cambia el estado; no se envía nada a la hoja.</p></div>';
+/** Bloque «¿Qué se pide ahora?» del panel de estado: casillas por producto bajo pedido; solo se envían las marcadas y el resto sigue «Por pedir». */
+function bloquePedidoHtml(c) {
+  const por = lineasPorPedirC(c), todas = lineasPedidoC(c), sg = c.seguimiento || {}, hayAnt = sg.anticipo !== undefined && sg.anticipo !== null;
+  const yas = todas.filter(it => estadoLineaC(it)), sinDatos = todas.length - por.length - yas.length;
+  const nota = sinDatos > 0 && agenciaPideAVento(c) ? '<p class="cz-ayuda">' + sinDatos + (sinDatos === 1 ? ' producto bajo pedido no tiene' : ' productos bajo pedido no tienen') + ' número de parte (Vento) o link (Mercado Libre): edita la cotización para completarlos.</p>' : '';
+  if (!por.length) {
+    return '<div class="cz-pv" id="cz-pv" hidden><p class="cz-ayuda" style="margin:0">' + (yas.length ? 'No queda nada por pedir: ' + yas.length + (yas.length === 1 ? ' producto ya se solicitó' : ' productos ya se solicitaron') + '. Solo cambia el estado.'
+      : 'Esta cotización no tiene productos bajo pedido por solicitar. Solo cambia el estado; no se envía nada a la hoja.') + '</p>' + nota + '</div>';
   }
   return '<div class="cz-pv" id="cz-pv" hidden>'
-    + '<div class="cz-pv-top">' + IC.camion + '<span>Se enviarán ' + plural(n, 'línea', 'líneas') + ' a la hoja de pedidos de Vento</span></div>'
-    + '<ul class="cz-pv-ls" aria-label="Líneas que se enviarán">' + ls.map(it => '<li><span>' + esc(it.cantidad || 1) + ' × ' + esc(it.descripcion || 'Refacción bajo pedido') + '</span><code>' + esc(String(it.numeroParte).trim()) + '</code></li>').join('') + '</ul>'
-    + (otras > 0 ? '<p class="cz-ayuda">' + plural(otras, 'línea bajo pedido sin número de parte', 'líneas bajo pedido sin número de parte') + ' (por ejemplo, de Mercado Libre) no se envía.</p>' : '')
-    + '<div class="cz-campo"><label for="cz-pv-ant">Anticipo del cliente</label>'
-    + '<div class="cz-pv-monto"><b aria-hidden="true">$</b><input id="cz-pv-ant" type="text" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="0.00" aria-required="true" aria-describedby="cz-pv-ant-ayuda cz-pv-ant-err"><i aria-hidden="true">MXN</i></div>'
-    + '<div class="cz-pv-rap"><button type="button" class="cz-sec" id="cz-pv-cero">Sin anticipo</button></div>'
-    + '<p class="cz-ayuda" id="cz-pv-ant-ayuda">Es el anticipo de toda la cotización y se registra una sola vez. Escribe 0 si no dejó.</p><p class="cz-err" id="cz-pv-ant-err" hidden></p></div>'
+    + '<div class="cz-pv-top">' + IC.camion + '<span>¿Qué se pide ahora?</span></div>'
+    + '<fieldset class="cz-pv-fs"><legend class="cz-ayuda">Marca lo que se solicita hoy. Lo demás queda «Por pedir» para después.</legend><ul class="cz-pv-ls" id="cz-pv-ls">'
+    + por.map(it => '<li><label class="cz-pv-op"><input type="checkbox" data-lid="' + esc(it.lid) + '" checked><span class="cz-pv-tx">' + esc(it.cantidad || 1) + ' × ' + esc(it.descripcion || 'Refacción bajo pedido')
+        + '<small>' + origenTxt(it) + (String(it.numeroParte || '').trim() ? ' · ' + esc(String(it.numeroParte).trim()) : '') + '</small></span></label></li>').join('') + '</ul></fieldset>'
+    + (yas.length ? '<p class="cz-ayuda">Ya solicitadas: ' + yas.map(it => esc(it.descripcion || 'producto') + ' (' + esc(estadoLineaC(it)) + ')').join(' · ') + '.</p>' : '') + nota
+    + '<div id="cz-pv-datos">'
+    + (hayAnt ? '<p class="cz-ayuda">El anticipo de esta cotización ya está registrado' + (Number(sg.anticipo) > 0 ? ' (' + moneda(Number(sg.anticipo)) + ')' : '') + '.</p>'
+      : '<div class="cz-campo"><label for="cz-pv-ant">Anticipo del cliente</label>'
+        + '<div class="cz-pv-monto"><b aria-hidden="true">$</b><input id="cz-pv-ant" type="text" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="0.00" aria-required="true" aria-describedby="cz-pv-ant-ayuda cz-pv-ant-err"><i aria-hidden="true">MXN</i></div>'
+        + '<div class="cz-pv-rap"><button type="button" class="cz-sec" id="cz-pv-cero">Sin anticipo</button></div>'
+        + '<p class="cz-ayuda" id="cz-pv-ant-ayuda">Es el anticipo de toda la cotización y se registra una sola vez. Escribe 0 si no dejó.</p><p class="cz-err" id="cz-pv-ant-err" hidden></p></div>')
     + '<div class="cz-campo"><label for="cz-pv-suc">Sucursal que solicita</label>'
     + '<select id="cz-pv-suc" aria-describedby="cz-pv-suc-err"><option value="">La de mi cuenta</option>' + SUCURSALES_VENTO.map(x => '<option>' + x + '</option>').join('') + '</select>'
-    + '<p class="cz-err" id="cz-pv-suc-err" hidden></p></div></div>';
+    + '<p class="cz-err" id="cz-pv-suc-err" hidden></p></div></div></div>';
 }
 function cambiarEstadoPanel(c, alCambiar) {
-  const pendiente = lineasVento(c).length > 0 && !(c.seguimiento || {}).pedidoVento;   // Pedido con líneas de Vento por enviar: pide anticipo y sucursal
+  const por = lineasPorPedirC(c), hayAnt = (c.seguimiento || {}).anticipo !== undefined && (c.seguimiento || {}).anticipo !== null;
   $('cz-panel-cont').innerHTML = '<h2 id="cz-panel-titulo">Estado de ' + esc(c.folio) + '</h2><p class="cz-ayuda">Ahora: ' + esc(c.estado) + '</p>'
     + '<div class="cz-campo"><label for="cz-est-sel">Nuevo estado</label><select id="cz-est-sel">' + ESTADOS.map(e => '<option' + (e === c.estado ? ' selected' : '') + '>' + e + '</option>').join('') + '</select></div>'
     + '<div class="cz-campo" id="cz-motivo-caja" hidden><label for="cz-motivo">Motivo del rechazo</label><input id="cz-motivo" type="text" maxlength="200" autocomplete="off"><p class="cz-err" id="cz-motivo-err" hidden></p></div>'
-    + bloquePedidoVentoHtml(c)
+    + bloquePedidoHtml(c)
     + '<p class="cz-ayuda">Vendido revisa la compatibilidad de cada SKU con la moto cotizada.</p>'
     + '<button type="button" class="cz-btn" id="cz-est-ok">Guardar estado</button><button type="button" class="cz-btn cz-sec2" id="cz-est-no">Cancelar</button>';
   $('cz-panel').hidden = false;
-  const sel = $('cz-est-sel'), ok = $('cz-est-ok'), pv = $('cz-pv'), ant = $('cz-pv-ant'), suc = $('cz-pv-suc');
-  const etiqueta = () => (sel.value === 'Pedido' && pendiente) ? 'Enviar pedido a Vento' : 'Guardar estado';
+  const sel = $('cz-est-sel'), ok = $('cz-est-ok'), pv = $('cz-pv'), ant = $('cz-pv-ant'), suc = $('cz-pv-suc'), datosCaja = $('cz-pv-datos');
+  const elegidas = () => Array.from(document.querySelectorAll('#cz-pv-ls input[data-lid]:checked')).map(x => x.dataset.lid);
+  const etiqueta = () => { const n = elegidas().length; return (sel.value === 'Pedido' && por.length && n > 0) ? 'Enviar ' + (n === 1 ? '1 producto' : n + ' productos') : 'Guardar estado'; };
   const marcar = (campo, errEl, msg) => {   // error junto al campo, enlazado con aria-describedby
     errEl.textContent = msg || ''; errEl.hidden = !msg;
     if (msg) campo.setAttribute('aria-invalid', 'true'); else campo.removeAttribute('aria-invalid');
@@ -1562,23 +1634,28 @@ function cambiarEstadoPanel(c, alCambiar) {
       const ver = sel.value === 'Pedido'; const eraOculto = pv.hidden; pv.hidden = !ver;
       if (ver && eraOculto) { const quieta = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; try { pv.scrollIntoView({ block: 'nearest', behavior: quieta ? 'auto' : 'smooth' }); } catch (e) {} }
     }
+    if (datosCaja) datosCaja.hidden = elegidas().length === 0;   // sin nada marcado no hay anticipo ni sucursal que pedir
     ok.textContent = etiqueta();
   };
   sel.onchange = alElegir; alElegir();
-  if (pendiente) {
-    ant.addEventListener('input', () => { if (ant.getAttribute('aria-invalid') === 'true' && !leerAnticipo().error) marcar(ant, $('cz-pv-ant-err'), ''); });
-    ant.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } });
+  if (por.length) {
+    $('cz-pv-ls').addEventListener('change', alElegir);
+    if (ant) {
+      ant.addEventListener('input', () => { if (ant.getAttribute('aria-invalid') === 'true' && !leerAnticipo().error) marcar(ant, $('cz-pv-ant-err'), ''); });
+      ant.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } });
+      $('cz-pv-cero').onclick = () => { ant.value = '0'; marcar(ant, $('cz-pv-ant-err'), ''); };
+    }
     suc.addEventListener('change', () => marcar(suc, $('cz-pv-suc-err'), ''));
-    $('cz-pv-cero').onclick = () => { ant.value = '0'; marcar(ant, $('cz-pv-ant-err'), ''); };
   }
   $('cz-est-no').onclick = cerrarPanel;
   ok.onclick = async () => {
-    const est = sel.value, motivo = $('cz-motivo').value.trim(), datos = { motivo: motivo }, conPedido = est === 'Pedido' && pendiente;
+    const est = sel.value, motivo = $('cz-motivo').value.trim(), datos = { motivo: motivo };
+    const lids = (est === 'Pedido' && por.length) ? elegidas() : null, conPedido = !!(lids && lids.length);
     if (est === 'Rechazado' && motivo.length < 3) { const e = $('cz-motivo-err'); e.textContent = 'Escribe el motivo del rechazo.'; e.hidden = false; $('cz-motivo').setAttribute('aria-invalid', 'true'); $('cz-motivo').focus(); return; }
+    if (lids) datos.lineas = lids;   // el servidor envía solo estas; las demás siguen «Por pedir»
     if (conPedido) {
-      const a = leerAnticipo();
-      if (a.error) { marcar(ant, $('cz-pv-ant-err'), a.error); ant.focus(); return; }
-      datos.anticipo = a.valor; datos.sucursal = suc.value;
+      if (!hayAnt) { const a = leerAnticipo(); if (a.error) { marcar(ant, $('cz-pv-ant-err'), a.error); ant.focus(); return; } datos.anticipo = a.valor; }
+      datos.sucursal = suc.value;
     }
     ok.disabled = true; ok.innerHTML = IC.girar + (conPedido ? ' Enviando…' : ' Guardando…');
     try {
@@ -1588,16 +1665,49 @@ function cambiarEstadoPanel(c, alCambiar) {
         if (conPedido && (rs.pideSucursal || /sucursal/i.test(rs.message || ''))) { marcar(suc, $('cz-pv-suc-err'), rs.message || 'Elige la sucursal que solicita el pedido.'); suc.focus(); return; }
         toast(rs.message || 'No se pudo cambiar el estado.'); return;
       }
-      c.estado = rs.estado || est; if (rs.seguimiento) c.seguimiento = rs.seguimiento; cerrarPanel();
+      c.estado = rs.estado || est; if (rs.seguimiento) c.seguimiento = rs.seguimiento; if (Array.isArray(rs.items)) c.items = rs.items; cerrarPanel();
       if (conPedido) {
-        const pe = rs.seguimiento && rs.seguimiento.pedidoVento;
-        toast(pe ? 'Pedido enviado a Vento: ' + pe.filas + (pe.filas === 1 ? ' línea' : ' líneas') + (pe.sucursal ? ' · ' + pe.sucursal : '')
-                 : 'Quedó en Pedido, pero el servidor aún no tiene la versión nueva: NO se envió a la hoja de Vento.');
+        const resta = (rs.seguimiento && rs.seguimiento.pedidos && rs.seguimiento.pedidos.porPedir) || 0;
+        toast(Array.isArray(rs.items) ? 'Pedido enviado: ' + lids.length + (lids.length === 1 ? ' producto' : ' productos') + (resta ? '. Quedan ' + resta + ' por pedir.' : '.')
+                 : 'Quedó en Pedido, pero el servidor aún no tiene la versión nueva: revisa la hoja de pedidos.');
       } else toast('Estado: ' + c.estado);
       (alCambiar || pintarHistorial)();
     } catch (e) { ok.disabled = false; ok.textContent = etiqueta(); toast('No se pudo guardar. Revisa tu conexión.'); }
   };
   setTimeout(() => sel.focus(), 30);
+}
+
+/** Seguimiento de UNA línea ya solicitada: estado, n.º de pedido de Mercado Libre, fecha de compra, costo real, guía y nota. */
+function lineaPanel(c, lid, repintar) {
+  const it = ((c && c.items) || []).find(x => x && x.lid === lid); if (!it || !it.pedido) return;
+  const p = it.pedido, ml = it.origen === 'MERCADO LIBRE', orden = ['Solicitada', 'Comprada', 'Recibida', 'Entregada'], est = p.estado || 'Solicitada';
+  const opc = orden.slice(Math.max(1, orden.indexOf(est))).concat(est === 'Entregada' ? [] : ['Cancelada']);   // desde el estado actual hacia adelante (Solicitada ya pasó)
+  $('cz-panel-cont').innerHTML = '<h2 id="cz-panel-titulo">Seguimiento de la línea</h2><p class="cz-ayuda">' + esc(it.cantidad || 1) + ' × ' + esc(it.descripcion || 'producto bajo pedido') + ' · ' + origenTxt(it) + ' · ' + esc(c.folio) + '</p>'
+    + '<div class="cz-campo"><label for="cz-ln-est">Estado</label><select id="cz-ln-est">' + opc.map(e => '<option' + (e === est ? ' selected' : '') + '>' + e + '</option>').join('') + '</select></div>'
+    + (ml ? '<div class="cz-campo"><label for="cz-ln-ped">N.º de pedido de Mercado Libre</label><input id="cz-ln-ped" type="text" maxlength="40" autocomplete="off" value="' + esc(p.noPedidoML || '') + '"><p class="cz-err" id="cz-ln-err" hidden></p></div>' : '<p class="cz-err" id="cz-ln-err" hidden></p>')
+    + '<div class="cz-campo"><label for="cz-ln-fec">Fecha de compra</label><input id="cz-ln-fec" type="date" value="' + esc(p.fechaCompra || '') + '"></div>'
+    + '<div class="cz-campo"><label for="cz-ln-costo">Costo real pagado (producto + envío)</label><input id="cz-ln-costo" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(p.costoReal || '') + '"></div>'
+    + '<div class="cz-campo"><label for="cz-ln-guia">Paquetería y guía</label><input id="cz-ln-guia" type="text" maxlength="60" autocomplete="off" value="' + esc(p.guia || '') + '"></div>'
+    + '<div class="cz-campo"><label for="cz-ln-nota">Nota</label><input id="cz-ln-nota" type="text" maxlength="200" autocomplete="off" value="' + esc(p.nota || '') + '"></div>'
+    + '<button type="button" class="cz-btn" id="cz-ln-ok">Guardar</button><button type="button" class="cz-btn cz-sec2" id="cz-ln-no">Cancelar</button>';
+  $('cz-panel').hidden = false;
+  const ok = $('cz-ln-ok'), err = $('cz-ln-err'), mostrarErr = m => { err.textContent = m; err.hidden = !m; };
+  $('cz-ln-no').onclick = cerrarPanel;
+  ok.onclick = async () => {
+    const e = $('cz-ln-est').value, ped = ml ? $('cz-ln-ped').value.trim() : '';
+    if (ml && e !== 'Cancelada' && !ped && !p.noPedidoML) { mostrarErr('Captura el número de pedido de Mercado Libre.'); $('cz-ln-ped').focus(); return; }
+    if (e === 'Cancelada' && !confirm('¿Cancelar esta línea? Si ya se había solicitado, avisa a quien surte el pedido.')) return;
+    const datos = { estado: e, noPedidoML: ped, fechaCompra: $('cz-ln-fec').value, costoReal: $('cz-ln-costo').value, guia: $('cz-ln-guia').value.trim(), nota: $('cz-ln-nota').value.trim() };
+    ok.disabled = true; ok.innerHTML = IC.girar + ' Guardando…';
+    try {
+      const rs = await api('actualizarLineaPedido', { folio: c.folio, lid: lid, datos: datos });
+      if (!rs.success) { ok.disabled = false; ok.textContent = 'Guardar'; mostrarErr(rs.message || 'No se pudo guardar.'); return; }
+      if (Array.isArray(rs.items)) c.items = rs.items; if (rs.seguimiento) c.seguimiento = rs.seguimiento; cerrarPanel();
+      toast(rs.hoja === false && p.clave ? 'Guardado, pero no se pudo reflejar en la hoja de pedidos.' : 'Seguimiento actualizado.');
+      (repintar || pintarHistorial)();
+    } catch (x) { ok.disabled = false; ok.textContent = 'Guardar'; mostrarErr('No se pudo guardar. Revisa tu conexión.'); }
+  };
+  setTimeout(() => $('cz-ln-est').focus(), 30);
 }
 
 /* ───────────── Historial unificado (pestaña «Historial» de Maps): notas de venta + cotizaciones ───────────── */
@@ -1617,6 +1727,8 @@ function accionHistorial(c, a, b, repintar) {
   if (a === 'ver') cvAbrir(c, 'hist', repintar); else if (a === 'pdf') hojaCotizacionPdf(c, b); else if (a === 'whats') enviarWhats(c, b).then(repintar || (() => {}));
   else if (a === 'editar') editar(c); else if (a === 'estado') cambiarEstadoPanel(c, repintar); else if (a === 'nota') convertirEnNota(c);
   else if (a === 'copiar' && b) copiarTexto(b.dataset.txt);
+  else if (a === 'linea' && b) lineaPanel(c, b.dataset.lid, repintar);
+  else if (a === 'reemplazar') reemplazar(c);
 }
 
 /* ───────────── Cotización ↔ Nota de venta (Maps) ───────────── */
@@ -1693,10 +1805,11 @@ function cvCerrar() {
 function textoSeguimiento(c) {
   const sg = (c && c.seguimiento) || {}, ls = (sg.lineas || []).map(l => (l.origen || 'otra agencia') + (l.eta ? ' (' + l.eta + ')' : '')).join(' · ');
   if (!c) return '';
-  if (c.estado === 'Enviada') return 'En seguimiento: cuando el cliente responda, marca si fue Vendido, Traspaso, Rechazado o Pedido.';
+  if (sg.reemplazadaPor) return 'Reemplazada por ' + sg.reemplazadaPor + '. Ya no se edita ni se pide.';
+  if (c.estado === 'Enviada') return (sg.reemplazaA ? 'Reemplaza a ' + sg.reemplazaA + '. ' : '') + 'En seguimiento: cuando el cliente responda, marca si fue Vendido, Traspaso, Rechazado o Pedido.';
   if (c.estado === 'Vendido') return 'Venta completada.';
   if (c.estado === 'Traspaso') return 'Traspaso: ' + (sg.eta ? 'llega en aprox. ' + sg.eta + '.' : 'sin tiempo estimado.') + (ls ? ' ' + ls : '');
-  if (c.estado === 'Pedido') return 'Pedido: ' + (sg.eta || '2 a 3 semanas, siempre que VENTO tenga disponible') + '.';
+  if (c.estado === 'Pedido') { const r = sg.pedidos; return 'Pedido: ' + (r && r.total ? (r.solicitadas + ' de ' + (r.total - r.canceladas) + ' productos solicitados' + (r.porPedir ? ' · ' + r.porPedir + ' por pedir' : '') + '. ') : '') + (sg.eta || '2 a 3 semanas, siempre que VENTO tenga disponible') + '.'; }
   if (c.estado === 'Rechazado') return 'Motivo del rechazo: ' + (sg.motivo || 'no registrado') + '.';
   return '';
 }
@@ -1817,6 +1930,11 @@ function enlazar() {
   lin.addEventListener('change', e => { const s = e.target.closest('[data-act="origen"]'); if (!s) return; const l = lineas.find(q => q.id === Number(s.dataset.id)); if (l) { l.origen = s.value; limitarCantidad(l); pintarLineas(); } });
   lin.addEventListener('input', e => {
     const i = e.target.closest('[data-campo]'); if (!i) return; const l = lineas.find(q => q.id === Number(i.dataset.id)); if (!l) return;
+    if (i.dataset.campo === 'pideEn') {
+      l.pideEn = i.value === 'MERCADO LIBRE' ? 'MERCADO LIBRE' : 'VENTO'; l.precioVento = 0; l.vnTexto = '';
+      if (ES_ML(l)) { if (Number(l.costoML) > 0) aplicarPrecioML(l); } else if (String(l.numeroParte || '').trim().length >= 3) buscarParte(l.id, true);
+      pintarLineas(); const f = document.querySelector('#cz-l-' + l.id + ' ' + (ES_ML(l) ? 'input[data-campo="linkML"]' : 'input[data-campo="numeroParte"]')); if (f) f.focus(); return;
+    }
     if (i.dataset.campo === 'precioAprox' && precioBloqueado(l)) { i.value = l.precioAprox; return; }   // precio sugerido de VENTO: solo administración
     if (i.dataset.campo === 'cantidad') { const n = Math.floor(Number(i.value)); l.cantidad = n >= 1 ? Math.min(n, 9999) : 1; if (limitarCantidad(l)) { i.value = l.cantidad; toast('Solo hay ' + l.cantidad + ' en ' + l.origen + '.'); } }
     else l[i.dataset.campo] = i.value;
@@ -1825,13 +1943,16 @@ function enlazar() {
     if (i.dataset.campo === 'costoML') {
       if (Number(l.costoML) > 0) aplicarPrecioML(l);
       else { const pa = $('cz-pa-' + l.id); if (pa && !precioBloqueado(l)) { pa.readOnly = false; pa.setAttribute('aria-readonly', 'false'); pa.title = ''; } }
-      const d = $('cz-cod-' + l.id); if (d) d.textContent = detalleML(l);
     }
+    if (i.dataset.campo === 'costoML' || i.dataset.campo === 'precioAprox') { const pi = $('cz-pi-' + l.id); if (pi) pi.textContent = textoPrecioAnterior(l); }
     if (i.dataset.campo === 'numeroParte') buscarParte(l.id);
     actualizarImportes();
   });
-  $('cv-pedidos').addEventListener('click', e => { const b = e.target.closest('[data-h="copiar"]'); if (b) copiarTexto(b.dataset.txt); });
-  document.addEventListener('wheel', e => { const t = e.target; if (t && t.matches && t.matches('input[data-campo="costoML"]') && document.activeElement === t) t.blur(); }, { passive: true });   // la rueda no cambia el costo
+  $('cv-pedidos').addEventListener('click', e => {
+    const b = e.target.closest('[data-h="copiar"],[data-h="linea"]'); if (!b) return;
+    if (b.dataset.h === 'copiar') copiarTexto(b.dataset.txt); else if (cvCot) lineaPanel(cvCot, b.dataset.lid, cvAlCambiar);
+  });
+  document.addEventListener('wheel', e => { const t = e.target; if (t && t.matches && t.matches('input[data-campo="costoML"],#cz-ln-costo') && document.activeElement === t) t.blur(); }, { passive: true });   // la rueda no cambia el costo
   $('cz-oferta').addEventListener('click', e => { const k = e.target.closest('[data-kit]'); if (k) abrirKit(k.dataset.kit, k.dataset.sku); });
   $('cz-panel').addEventListener('mousedown', e => { if (e.target === $('cz-panel')) cerrarPanel(); });
   // historial
@@ -1845,6 +1966,7 @@ function enlazar() {
     if (a === 'ver') cvAbrir(c, 'hist', pintarHistorial); else if (a === 'pdf') hojaCotizacionPdf(c, b); else if (a === 'whats') enviarWhats(c, b).then(pintarHistorial);
     else if (a === 'editar') editar(c); else if (a === 'estado') cambiarEstadoPanel(c); else if (a === 'nota') convertirEnNota(c);
     else if (a === 'copiar') copiarTexto(b.dataset.txt);   // 'link' no hace nada: el enlace se abre solo
+    else if (a === 'linea') lineaPanel(c, b.dataset.lid, pintarHistorial); else if (a === 'reemplazar') reemplazar(c);
   });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
