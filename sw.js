@@ -3,13 +3,14 @@
 // para que la herramienta funcione sin señal una vez usada al menos una vez
 // en la zona donde se necesita.
 
-const CACHE_SHELL = 'rutas-gc-shell-v117';
+const CACHE_SHELL = 'rutas-gc-shell-v118';
 const CACHE_TILES = 'rutas-gc-tiles-v1';
 
 const SHELL_ASSETS = [
   './',
   './index.html',
   './nota-venta.js',
+  './red-real.js',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
@@ -117,6 +118,9 @@ self.addEventListener('fetch', (event) => {
   // favicon.ico no forma parte de los assets del proyecto: no lo
   // interceptamos, se deja pasar directo a la red del navegador.
   if (url.endsWith('/favicon.ico')) return;
+
+  // Prueba de conexión real (red-real.js): debe ir SIEMPRE a la red; si la atendiera el caché diría «hay internet» sin haberla.
+  if (url.indexOf('__ping=') !== -1) return;
 
   // Datos "en vivo" (lista de cuadros del radar, clima y satélite): siempre directo a la
   // red. Antes caían en cache-first y devolvían la respuesta de la vez

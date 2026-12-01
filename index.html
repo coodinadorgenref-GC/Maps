@@ -1353,6 +1353,7 @@ html[data-theme="claro"] .text-dim, html[data-theme="claro"] .drawer-sub{ color:
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="red-real.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="leaflet-rotate.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
@@ -3025,7 +3026,7 @@ let inventarioPropio = {}; // sku -> {producto, precioUnitario, cantidad}, del v
 async function cargarInventarioPropio(){
   if(!usuarioActual || !SHEET_ENDPOINT) return;
   try{
-    const resp = await fetch(`${SHEET_ENDPOINT}?recurso=almacenMovil`);
+    const resp = await fetchConTimeout(`${SHEET_ENDPOINT}?recurso=almacenMovil`, undefined, 15000);
     const filas = await resp.json();
     const propio = filas.filter(f => String(f.vendedor||'').trim().toLowerCase() === String(usuarioActual).trim().toLowerCase());
     inventarioPropio = {};
@@ -3279,7 +3280,7 @@ async function cargarAlmacenParaEdicion(correo){
   const wrap = document.getElementById('almListaWrap');
   if(wrap) wrap.innerHTML = '<div class="empty">Cargando…</div>';
   try{
-    const resp = await fetch(`${SHEET_ENDPOINT}?recurso=almacenMovil`);
+    const resp = await fetchConTimeout(`${SHEET_ENDPOINT}?recurso=almacenMovil`, undefined, 15000);
     const filas = await resp.json();
     almacenItemsEdicion = filas
       .filter(f => String(f.vendedor||'').trim().toLowerCase() === String(correo).trim().toLowerCase())
@@ -3801,7 +3802,7 @@ function filaAlmacenAObjeto(fila){
 async function sincronizarPreciosRuta(){
   if(!SHEET_ENDPOINT || !navigator.onLine) return;
   try{
-    const resp = await fetch(`${SHEET_ENDPOINT}?recurso=precios`);
+    const resp = await fetchConTimeout(`${SHEET_ENDPOINT}?recurso=precios`, undefined, 15000);
     const lista = await resp.json();
     preciosCache = {};
     lista.forEach(function(p){ preciosCache[String(p.sku || '').trim()] = p; });
@@ -3866,7 +3867,7 @@ cargarCatalogosProspectosLocal();
 async function sincronizarCatalogosProspectos(){
   if(!SHEET_ENDPOINT || !navigator.onLine) return;
   try{
-    const resp = await fetch(`${SHEET_ENDPOINT}?recurso=catalogos`);
+    const resp = await fetchConTimeout(`${SHEET_ENDPOINT}?recurso=catalogos`, undefined, 15000);
     const filas = await resp.json();
     const extras = { modoOperacionTaller: [], motivoDescarte: [] };
     filas.forEach(function(f){
@@ -4180,7 +4181,7 @@ async function renderTraspasos(){
   cuerpo.innerHTML = '<div class="empty">Cargando traspasos…</div>';
   let filas = [];
   try{
-    const resp = await fetch(`${SHEET_ENDPOINT}?recurso=traspasos`);
+    const resp = await fetchConTimeout(`${SHEET_ENDPOINT}?recurso=traspasos`, undefined, 15000);
     filas = await resp.json();
   } catch(err){
     if(currentTab === 'misventas' && subTabMisVentas === 'traspasos') cuerpo.innerHTML = '<div class="empty">No se pudieron cargar los traspasos (revisa tu señal).</div>';
@@ -4332,7 +4333,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '29-nov · v117';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '1-dic · v118';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -7836,6 +7837,13 @@ function renderAjustes(){
       <button class="btn danger" id="btnRestablecerPrefs" style="flex:1;">↺ Restablecer preferencias</button>
     </div>
 
+    <div style="font-weight:700; font-size:14px; margin-bottom:10px;">Modo sin conexión</div>
+    <div style="background:var(--surface-2); border-radius:14px; padding:14px 16px; margin-bottom:10px; font-size:13px; line-height:1.45;">
+      ${(window.GCRed && GCRed.manual()) ? 'Activado: la app trabaja con lo guardado en este celular y no espera al servidor.' : 'Desactivado: la app comprueba sola si hay internet real. Actívalo si tu celular marca señal pero ya no tiene datos.'}
+    </div>
+    <div class="save-row" style="margin-bottom:22px;">
+      <button class="btn ${(window.GCRed && GCRed.manual()) ? 'primary' : ''}" id="btnModoOffline" style="flex:1;">${(window.GCRed && GCRed.manual()) ? '✓ Modo sin conexión activado (tocar para desactivar)' : '✈ Activar modo sin conexión'}</button>
+    </div>
     <div style="font-weight:700; font-size:14px; margin-bottom:10px;">Importar datos</div>
     <div class="save-row" style="margin-bottom:22px;">
       <button class="btn primary" id="btnImportarAjustes" style="flex:1">⭳ Importar CSV / JSON</button>
@@ -7849,6 +7857,14 @@ function renderAjustes(){
     </div>
     <div style="font-size:11px; color:var(--text-dim); text-align:center;">Úsalo si sospechas que tu celular se quedó con una versión vieja de la app.</div>
   `;
+  const btnModoOff = document.getElementById('btnModoOffline');
+  if(btnModoOff) btnModoOff.addEventListener('click', () => {
+    if(!window.GCRed) return;
+    GCRed.ponerManual(!GCRed.manual());
+    mostrarToast(GCRed.manual() ? 'Modo sin conexión activado' : 'Modo sin conexión desactivado: probando la red…');
+    actualizarHeader();
+    renderAjustes();
+  });
   sheetBody.querySelectorAll('[data-tema]').forEach(btn => {
     btn.addEventListener('click', () => {
       temaPref = btn.dataset.tema;
@@ -9219,7 +9235,7 @@ function actualizarHeader(){
   dot.classList.remove('pend', 'offline', 'ok');
   if(!navigator.onLine){
     dot.classList.add('offline');
-    txt.textContent = 'Offline' + (pendientes > 0 ? ` · ${pendientes} por subir` : '');
+    txt.textContent = (window.GCRed && GCRed.manual() ? 'Sin conexión (manual)' : 'Offline') + (pendientes > 0 ? ` · ${pendientes} por subir` : '');
     badge.className = 'menu-badge offline';
     return;
   }
@@ -9893,7 +9909,7 @@ window.abrirHistorialMaps = function(sub){
 };
 
 async function _traerNotasHistorialMaps(){
-  const resp = await fetch(`${SHEET_ENDPOINT}?recurso=ventasRuta`);
+  const resp = await fetchConTimeout(`${SHEET_ENDPOINT}?recurso=ventasRuta`, undefined, 15000);
   const filas = await resp.json();
   const clave = String(usuarioActual || '').trim().toLowerCase();
   const claveNombre = String(nombreActual || '').trim().toLowerCase();
@@ -10758,7 +10774,7 @@ almacenGC.cargar(PROMOS_KEY, function(c){
 async function sincronizarPromociones(){
   if (!SHEET_ENDPOINT || !navigator.onLine) return;
   try {
-    const resp = await fetch(`${SHEET_ENDPOINT}?recurso=promociones`);
+    const resp = await fetchConTimeout(`${SHEET_ENDPOINT}?recurso=promociones`, undefined, 15000);
     const lista = await resp.json();
     if (!Array.isArray(lista)) return;
     const mapa = {};
@@ -10778,7 +10794,7 @@ async function sincronizarPreciosRuta(){
   sincronizarDescuentosBajaj();
   if(!SHEET_ENDPOINT || !navigator.onLine) return;
   try{
-    const resp = await fetch(`${SHEET_ENDPOINT}?recurso=precios`);
+    const resp = await fetchConTimeout(`${SHEET_ENDPOINT}?recurso=precios`, undefined, 15000);
     const lista = await resp.json();
     preciosCache = {};
     lista.forEach(function(p){ preciosCache[String(p.sku || '').trim()] = p; });
@@ -11320,7 +11336,7 @@ function _actualizarClaseKits(){
 async function sincronizarKits(){
   if (!SHEET_ENDPOINT || !navigator.onLine) return;
   try {
-    const rs = await Promise.all([ fetch(SHEET_ENDPOINT + '?recurso=kits'), fetch(SHEET_ENDPOINT + '?recurso=kitItems') ]);
+    const rs = await Promise.all([ fetchConTimeout(SHEET_ENDPOINT + '?recurso=kits', undefined, 15000), fetchConTimeout(SHEET_ENDPOINT + '?recurso=kitItems', undefined, 15000) ]);
     const kits = await rs[0].json(), items = await rs[1].json();
     if (!Array.isArray(kits) || !Array.isArray(items)) return;
     const kitsOk = kits.filter(function(k){ return k && k.id && k.nombre && 'descuentoPct' in k; });
@@ -11376,7 +11392,7 @@ function precioDescBajaj(lista, pct){ return Math.round(Number(lista) * (1 - Num
 async function sincronizarDescuentosBajaj(){
   if (!SHEET_ENDPOINT || !navigator.onLine) return;
   try {
-    const resp = await fetch(SHEET_ENDPOINT + '?recurso=descuentosBajaj');
+    const resp = await fetchConTimeout(SHEET_ENDPOINT + '?recurso=descuentosBajaj', undefined, 15000);
     const lista = await resp.json();
     if (!Array.isArray(lista)) return;
     const ok = lista.filter(function(x){ return x && 'montoMinimo' in x && 'porcentaje' in x; });
@@ -11638,7 +11654,7 @@ async function renderTraspasos(){
   pintarTraspasos(ventas, true);
   if(!SHEET_ENDPOINT || !navigator.onLine) return;
   try{
-    const resp = await fetch(`${SHEET_ENDPOINT}?recurso=ventasRuta`);
+    const resp = await fetchConTimeout(`${SHEET_ENDPOINT}?recurso=ventasRuta`, undefined, 15000);
     const filas = await resp.json();
     const clave = String(usuarioActual || '').trim().toLowerCase();
     const claveNombre = String(nombreActual || '').trim().toLowerCase();
