@@ -48,8 +48,13 @@ const IC = {   // íconos SVG (nada de emoji como ícono)
 
 /* ───────────── API: el mismo Worker que usa Maps ───────────── */
 async function api(action, extra) {
-  const r = await fetch(LOGIN_API_URL, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify(Object.assign({ action: action, correo: usuarioActual, token: tokenActual }, extra || {})) });
+  const ctl = new AbortController(), corte = setTimeout(() => ctl.abort(), 25000);   // sin tope, con «4G sin datos» se quedaba esperando para siempre
+  let r;
+  try {
+    r = await fetch(LOGIN_API_URL, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain' }, signal: ctl.signal,
+      body: JSON.stringify(Object.assign({ action: action, correo: usuarioActual, token: tokenActual }, extra || {})) });
+  } catch (e) { try { if (window.GCRed) GCRed.reportarFallo(); } catch (_) {} throw e; }
+  finally { clearTimeout(corte); }
   const rs = await r.json();
   if (rs && rs.sesionInvalida) { try { manejarSesionInvalidaMaps(rs.message); } catch (e) {} throw new Error(rs.message || 'Sesión expirada.'); }
   return rs;
