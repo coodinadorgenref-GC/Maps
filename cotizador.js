@@ -909,8 +909,9 @@ function _bcCrear() {
     + '<div id="cz-bc-form" hidden>'
     + '<div class="cz-campo" style="margin:0"><label for="cz-bc-n-nombre">Nombre del mecánico *</label><input id="cz-bc-n-nombre" type="text" maxlength="80" autocomplete="off"></div>'
     + '<div class="cz-campo" style="margin:8px 0 0"><label for="cz-bc-n-tel">Teléfono (10 dígitos) *</label><input id="cz-bc-n-tel" type="tel" inputmode="numeric" maxlength="15" autocomplete="off"></div>'
+    + '<div class="cz-campo" style="margin:8px 0 0"><label for="cz-bc-n-id">ID de cliente del ERP (opcional)</label><input id="cz-bc-n-id" type="text" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="Déjalo vacío si no lo sabes"></div>'
     + '<div class="cz-campo" style="margin:8px 0 0"><label for="cz-bc-n-obs">Observaciones (opcional)</label><input id="cz-bc-n-obs" type="text" maxlength="200" autocomplete="off"></div>'
-    + '<p class="cz-ayuda" id="cz-bc-n-estado" role="status" aria-live="polite" style="margin:8px 0">El ID del ERP se agrega después, en la hoja Mecanicos.</p>'
+    + '<p class="cz-ayuda" id="cz-bc-n-estado" role="status" aria-live="polite" style="margin:8px 0">Si no tienes el ID del ERP déjalo vacío: se puede agregar después en la hoja Mecanicos.</p>'
     + '<button type="button" class="cz-btn" id="cz-bc-n-guardar">Guardar y usar</button>'
     + '<button type="button" class="cz-btn cz-sec2" id="cz-bc-n-volver" style="margin-top:8px">Volver a buscar</button></div>'
     + '<button type="button" class="cz-btn cz-sec2" id="cz-bc-cerrar">Cerrar</button></div>';
@@ -964,26 +965,27 @@ function _bcModoForm(on) {
   ['#cz-bc-bus', '#cz-bc-estado', '#cz-bc-lista', '#cz-bc-nuevo'].forEach(id => { d.querySelector(id).hidden = !!on; });
   d.querySelector('#cz-bc-form').hidden = !on;
   d.querySelector('#cz-bc-titulo').textContent = on ? 'Registrar cliente nuevo' : 'Buscar cliente';
-  const est = d.querySelector('#cz-bc-n-estado'); est.textContent = 'El ID del ERP se agrega después, en la hoja Mecanicos.';
+  const est = d.querySelector('#cz-bc-n-estado'); est.textContent = 'Si no tienes el ID del ERP déjalo vacío: se puede agregar después en la hoja Mecanicos.';
   if (on) {
     const q = d.querySelector('#cz-bc-q').value.trim(), n = d.querySelector('#cz-bc-n-nombre'), t = d.querySelector('#cz-bc-n-tel');
-    n.value = q && !/^\d+$/.test(q) ? q : ''; t.value = /^\d{4,}$/.test(q) ? q : ''; d.querySelector('#cz-bc-n-obs').value = '';
+    n.value = q && !/^\d+$/.test(q) ? q : ''; t.value = /^\d{4,}$/.test(q) ? q : ''; d.querySelector('#cz-bc-n-obs').value = ''; d.querySelector('#cz-bc-n-id').value = '';
     setTimeout(() => (n.value ? t : n).focus(), 30);
   } else { setTimeout(() => d.querySelector('#cz-bc-q').focus(), 30); }
 }
 async function _bcRegistrar() {
   const d = _bcEl, est = d.querySelector('#cz-bc-n-estado'), btn = d.querySelector('#cz-bc-n-guardar');
-  const nombre = d.querySelector('#cz-bc-n-nombre').value.replace(/\s+/g, ' ').trim(), tel = soloDigitos(d.querySelector('#cz-bc-n-tel').value), obs = d.querySelector('#cz-bc-n-obs').value.replace(/\s+/g, ' ').trim();
+  const nombre = d.querySelector('#cz-bc-n-nombre').value.replace(/\s+/g, ' ').trim(), tel = soloDigitos(d.querySelector('#cz-bc-n-tel').value), obs = d.querySelector('#cz-bc-n-obs').value.replace(/\s+/g, ' ').trim(), idErp = d.querySelector('#cz-bc-n-id').value.replace(/\s+/g, '').trim();
+  if (idErp && !/^[A-Za-z0-9-]{1,20}$/.test(idErp)) { est.textContent = 'El ID solo puede llevar letras, números y guion.'; d.querySelector('#cz-bc-n-id').focus(); return; }
   if (nombre.length < 3) { est.textContent = 'Escribe el nombre del mecánico (mínimo 3 letras).'; d.querySelector('#cz-bc-n-nombre').focus(); return; }
   if (tel.length < 10) { est.textContent = 'El teléfono debe tener 10 dígitos.'; d.querySelector('#cz-bc-n-tel').focus(); return; }
   if (!navigator.onLine) { est.textContent = 'Sin señal: captura el nombre y el teléfono a mano en la cotización.'; return; }
   btn.disabled = true; est.textContent = 'Guardando…';
   try {
-    const rs = await api('registrarMecanico', { datos: { nombre: nombre, telefono: tel, observaciones: obs } });
+    const rs = await api('registrarMecanico', { datos: { nombre: nombre, telefono: tel, observaciones: obs, id: idErp } });
     if (!rs || !rs.success) { est.textContent = (rs && rs.message) || 'No se pudo registrar.'; return; }
     d.hidden = true; clearTimeout(_bcT); _bcSeq++;
     elegirCliente({ id: rs.id, nombre: rs.nombre, telefono: rs.telefono }); guardarBorrador();
-    toast(rs.yaExistia ? 'Ese teléfono ya estaba registrado: se usó ese cliente.' : 'Cliente registrado. Falta agregar su ID del ERP en la hoja Mecanicos.');
+    toast(rs.actualizado ? 'Ya estaba registrado sin ID: se le agregó el ID ' + rs.id + '.' : rs.yaExistia ? 'Ya estaba registrado (' + rs.nombre + '): se usó ese cliente.' : (rs.id ? 'Cliente registrado con ID ' + rs.id + '.' : 'Cliente registrado. Falta agregar su ID del ERP en la hoja Mecanicos.'));
   } catch (e) { est.textContent = 'No se pudo registrar. Revisa tu conexión.'; }
   finally { btn.disabled = false; }
 }
