@@ -3519,7 +3519,39 @@ function conTimeout(promesa, ms){
     Promise.resolve(promesa).then(v => { clearTimeout(t); resolve(v); }, e => { clearTimeout(t); reject(e); });
   });
 }
+/* Los recursos del Sheet de Prospectos & Rutas (prospectos, precios, promociones, kits, descuentos, ventas en ruta, traspasos, almacén…) ya NO se
+   piden directo al Apps Script de antes (URL abierta, sin sesión): pasan por el Worker de Cloudflare con correo + token, igual que el login y las
+   cotizaciones (acciones prospectosLeer / prospectosEscribir del API). Este adaptador traduce en UN solo punto, así las llamadas de siempre
+   `fetchConTimeout(SHEET_ENDPOINT…)` siguen funcionando y reciben la misma forma de respuesta que antes (arreglo para leer; {ok, errores…} al escribir). */
+const SHEET_VIA_API = true;
+function _esUrlSheet(url){   // con try por si se llama antes de que existan las constantes (zona muerta temporal de const)
+  try{ return SHEET_VIA_API && typeof url === 'string' && url.indexOf(SHEET_ENDPOINT) === 0; }catch(e){ return false; }
+}
+function fetchSheetViaApi(url, opciones, ms){
+  const esPost = !!(opciones && opciones.method && String(opciones.method).toUpperCase() === 'POST');
+  let cuerpo = {};
+  if(esPost){ try{ cuerpo = JSON.parse(opciones.body) || {}; }catch(e){ cuerpo = {}; } }
+  else { try{ cuerpo = { recurso: new URL(url).searchParams.get('recurso') || 'prospectos' }; }catch(e){ cuerpo = { recurso: 'prospectos' }; } }
+  const payload = Object.assign({}, cuerpo, { action: esPost ? 'prospectosEscribir' : 'prospectosLeer', correo: usuarioActual, token: tokenActual });
+  return fetchConTimeout(LOGIN_API_URL, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload) }, ms)
+    .then(async r => {
+      const rs = await r.json();
+      // Sesión realmente vencida (no un límite de solicitudes ni un fallo pasajero): se sale como en el cotizador.
+      if(rs && !rs.success && respuestaDeSesionInvalidaMaps(rs)){ try{ manejarSesionInvalidaMaps(rs.message); }catch(e){} }
+      let salida;
+      if(esPost){
+        salida = rs || {};
+        if(salida.ok === undefined) salida.ok = !!salida.success;
+        if(!salida.ok && !salida.error) salida.error = salida.message || 'el servidor no aceptó el cambio';
+      } else {
+        if(!rs || !rs.success || !Array.isArray(rs.filas)) throw new Error((rs && rs.message) || 'respuesta no válida');
+        salida = rs.filas;
+      }
+      return new Response(JSON.stringify(salida), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+}
 function fetchConTimeout(url, opciones, ms){
+  if(_esUrlSheet(url)) return fetchSheetViaApi(url, opciones, ms);
   const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   const t = setTimeout(() => { if(ctrl) ctrl.abort(); }, ms || 25000);
   return fetch(url, Object.assign({}, opciones || {}, ctrl ? { signal: ctrl.signal } : {}))
@@ -4333,7 +4365,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '1-dic · v118';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '2-dic · v119';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
