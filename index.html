@@ -4333,7 +4333,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '2-dic · v119';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '2-dic · v120';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -8389,6 +8389,7 @@ function renderRuta(){
           <div class="meta">${i === 0 && !origen ? 'Punto de partida' : d.toFixed(1) + ' km desde la parada anterior'}${p.municipio ? ' · ' + escapeHtml(p.municipio) : ''}</div>
         </div>
         <div class="fila-acciones">
+          <button class="ir-parada" data-id="${p.id}" title="Ir a esta parada (una sola parada: funciona sin internet con el mapa descargado)">🧭</button>
           <button class="borrar-def" data-id="${p.id}" title="Eliminar definitivamente este prospecto">🗑</button>
           <button class="quitar-parada" data-id="${p.id}" title="Quitar de la ruta">✕</button>
         </div>
@@ -8407,7 +8408,12 @@ function renderRuta(){
     <div id="climaRutaBox" style="font-size:12px; color:var(--text-dim); background:var(--surface-2); border-radius:10px; padding:8px 10px; margin-bottom:12px;">Consultando clima de la ruta…</div>
     ${filas}
     <div class="save-row" style="margin-top:14px;">
-      <button class="btn primary" id="btnAbrirGoogleMaps" style="flex:2">📍 Abrir GPS (Google Maps)</button>
+      <button class="btn primary" id="btnSiguienteParada" style="flex:2">➡️ Siguiente parada · Google Maps</button>
+      <button class="btn" id="btnSiguienteParadaApple">Apple Maps</button>
+    </div>
+    <div style="font-size:11px; color:var(--text-dim); margin:6px 0 0;">Abre solo UNA parada a la vez, desde donde estás: así Google/Apple Maps pueden trazar la ruta sin internet si descargaste el mapa de la zona. «Siguiente» es la primera parada sin visita registrada hoy.</div>
+    <div class="save-row" style="margin-top:10px;">
+      <button class="btn primary" id="btnAbrirGoogleMaps" style="flex:2">📍 Abrir ruta completa (necesita internet)</button>
       <button class="btn danger" id="btnCancelarRuta">Cancelar</button>
     </div>
   `;
@@ -8434,6 +8440,14 @@ function renderRuta(){
   actualizarClimaRuta(paradas[paradas.length - 1]);
 
   document.getElementById('btnAbrirGoogleMaps').addEventListener('click', abrirEnGoogleMaps);
+  document.getElementById('btnSiguienteParada').addEventListener('click', () => abrirParadaEnMapas(paradaSiguienteDeRuta(), 'google'));
+  document.getElementById('btnSiguienteParadaApple').addEventListener('click', () => abrirParadaEnMapas(paradaSiguienteDeRuta(), 'apple'));
+  sheetBody.querySelectorAll('.ir-parada').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      abrirParadaEnMapas(rutaCalculada.paradas.find(x => x.id === btn.dataset.id), 'google');
+    });
+  });
   document.getElementById('btnCancelarRuta').addEventListener('click', () => {
     rutaCalculada = null;
     dibujarLineaRuta();
@@ -8456,6 +8470,28 @@ function quitarParadaDeRuta(id){
   renderMarcadores();
   if(currentTab === 'ruta') renderRuta();
   mostrarToast('Parada quitada de la ruta');
+}
+
+// Primera parada de la ruta que aún no tiene visita registrada HOY (si todas están hechas, la última).
+function paradaSiguienteDeRuta(){
+  if(!rutaCalculada || !rutaCalculada.paradas.length) return null;
+  const hoy = inicioDelDia(Date.now());
+  const pend = rutaCalculada.paradas.find(par => {
+    const p = prospectos.find(x => x.id === par.id) || par;
+    return !(p.fechaUltimaVisita && inicioDelDia(p.fechaUltimaVisita) === hoy);
+  });
+  return pend || rutaCalculada.paradas[rutaCalculada.paradas.length - 1];
+}
+
+// Abre Google Maps o Apple Maps con UNA sola parada como destino y SIN origen (usa tu ubicación GPS).
+// Con el mapa sin conexión descargado en esa app, trazan la ruta sin internet. Una sola parada a la vez
+// porque la ruta con varias paradas sí suele exigir conexión.
+function abrirParadaEnMapas(p, app){
+  if(!p){ mostrarToast('No hay parada para abrir'); return; }
+  const dest = `${p.lat},${p.lng}`;
+  location.href = app === 'apple'
+    ? `https://maps.apple.com/?daddr=${dest}&dirflg=d`
+    : `https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving`;
 }
 
 // Google Maps no tiene turn-by-turn "embebido" gratis, pero sí acepta un
