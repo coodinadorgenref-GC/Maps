@@ -3,7 +3,7 @@
 // para que la herramienta funcione sin señal una vez usada al menos una vez
 // en la zona donde se necesita.
 
-const CACHE_SHELL = 'rutas-gc-shell-v118';
+const CACHE_SHELL = 'rutas-gc-shell-v119';
 const CACHE_TILES = 'rutas-gc-tiles-v1';
 
 const SHELL_ASSETS = [
@@ -144,14 +144,17 @@ self.addEventListener('fetch', (event) => {
       caches.open(CACHE_TILES).then((cache) =>
         cache.match(request).then((cached) => {
           if (cached) return cached;
-          return fetch(request)
+          // Tope de 4 s: con el paquete de datos agotado el celular dice «4G» pero la petición se queda colgada.
+          const ctl = new AbortController(); const tope = setTimeout(() => ctl.abort(), 4000);
+          return fetch(request, { signal: ctl.signal })
             .then((response) => {
+              clearTimeout(tope);
               if (response && response.status === 200) {
                 cache.put(request, response.clone()).catch(() => {});
               }
               return response;
             })
-            .catch(() => cached || offlineFallbackResponse());
+            .catch(() => { clearTimeout(tope); return cached || offlineFallbackResponse(); });
         })
       )
     );

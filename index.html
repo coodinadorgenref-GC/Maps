@@ -4304,7 +4304,7 @@ function rumboMapa(){ return ROTACION ? map.getBearing() : 0; }
 function difAngulo(a, b){ return ((a - b + 540) % 360) - 180; }
 
 const capaBaseOSM = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 18,
+  maxZoom: 18, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==',
   attribution: '&copy; OpenStreetMap',
   ...ROT_TILE
 }).addTo(map);
@@ -4333,7 +4333,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '1-dic · v118';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '2-dic · v119';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -6476,10 +6476,20 @@ function obtenerUbicacionReciente(maxEdadMs, onExito, onError){
     onExito({ lat: ultimaUbicacionConocida.lat, lng: ultimaUbicacionConocida.lng });
     return;
   }
-  navigator.geolocation.getCurrentPosition(pos => {
+  const guardar = (pos) => {
     ultimaUbicacionConocida = { lat: pos.coords.latitude, lng: pos.coords.longitude, ts: Date.now() };
+    try{ localStorage.setItem('gc_ultima_ubicacion', JSON.stringify(ultimaUbicacionConocida)); }catch(e){}
     onExito({ lat: ultimaUbicacionConocida.lat, lng: ultimaUbicacionConocida.lng });
-  }, () => { if(onError) onError(); }, { enableHighAccuracy: true, timeout: 8000 });
+  };
+  // Sin datos móviles el primer GPS tarda más (no hay ayuda de red): tiempo largo y, si falla,
+  // segundo intento con baja precisión (acepta posición de hasta 10 min) y, al final, la última guardada.
+  navigator.geolocation.getCurrentPosition(guardar, () => {
+    navigator.geolocation.getCurrentPosition(guardar, () => {
+      let u = null; try{ u = JSON.parse(localStorage.getItem('gc_ultima_ubicacion') || 'null'); }catch(e){}
+      if(u && u.lat != null){ ultimaUbicacionConocida = u; onExito({ lat: u.lat, lng: u.lng }); mostrarToast('Usando tu última ubicación conocida'); }
+      else if(onError) onError();
+    }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 600000 });
+  }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 });
 }
 
 /* ---------- Ubicación en el mapa: un toque centra, otro sigue con rumbo ----------
@@ -6581,12 +6591,13 @@ function activarSeguimientoConRumbo(){
   watchIdUbicacion = navigator.geolocation.watchPosition(pos => {
     const { latitude, longitude } = pos.coords;
     ultimaUbicacionConocida = { lat: latitude, lng: longitude, ts: Date.now() };
+    try{ localStorage.setItem('gc_ultima_ubicacion', JSON.stringify(ultimaUbicacionConocida)); }catch(e){}
     // Con el mapa girando contigo, tú quedas en el centro (el mapa gira alrededor de ti); sin giro, el
     // centro se adelanta 120 m hacia donde apuntas para ver más camino por delante.
     const centro = rumboAuto ? { lat: latitude, lng: longitude } : puntoDesplazadoPorRumbo(latitude, longitude, ultimoRumbo, 120);
     map.panTo([centro.lat, centro.lng], { animate: true });
     colocarMarcadorUbicacion(latitude, longitude, true);
-  }, () => {}, { enableHighAccuracy: true });
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 60000 });
 
   listenerRumbo = (e) => {
     let rumbo = null;
@@ -6826,11 +6837,11 @@ function contarTiles(bounds, zooms){
 function elegirZoomsParaArea(bounds){
   const zoomBase = map.getZoom();
   let candidatos = [...new Set([
-    Math.max(zoomBase - 1, 10), zoomBase, Math.min(zoomBase + 1, 17), Math.min(zoomBase + 2, 17)
+    Math.max(zoomBase - 3, 8), Math.max(zoomBase - 2, 9), Math.max(zoomBase - 1, 10), zoomBase, Math.min(zoomBase + 1, 17), Math.min(zoomBase + 2, 17)
   ])].sort((a, b) => a - b);
 
   while(candidatos.length > 1 && contarTiles(bounds, candidatos) > LIMITE_TILES_RECOMENDADO){
-    candidatos.pop();
+    candidatos.pop();  // quita primero los zooms más cercanos (los más pesados)
   }
   return candidatos;
 }
@@ -6839,23 +6850,33 @@ async function descargarTilesDeArea(bounds, zooms){
   const subdominios = ['a', 'b', 'c'];
   const cache = await caches.open(TILES_CACHE_NAME);
   let total = 0, ok = 0;
-  const tareas = [];
-
+  const urls = [];
   zooms.forEach(z => {
     const nw = latLngATile(bounds.getNorth(), bounds.getWest(), z);
     const se = latLngATile(bounds.getSouth(), bounds.getEast(), z);
     for(let x = nw.x; x <= se.x; x++){
       for(let y = nw.y; y <= se.y; y++){
         const s = subdominios[(x + y) % subdominios.length];
-        const url = `https://${s}.tile.openstreetmap.org/${z}/${x}/${y}.png`;
-        total++;
-        tareas.push(fetch(url, { mode: 'no-cors' }).then(r => { cache.put(url, r); ok++; }).catch(() => {}));
+        urls.push(`https://${s}.tile.openstreetmap.org/${z}/${x}/${y}.png`);
       }
     }
   });
-
+  total = urls.length;
   mostrarToast('Descargando mapa de la zona… puede tardar según el tamaño del área');
-  await Promise.all(tareas);
+  // Antes: todo en paralelo y en modo "no-cors", que guardaba también las respuestas de error (OSM bloquea
+  // ráfagas) sin poder distinguirlas. Ahora: 6 a la vez, con CORS, y solo se guarda lo que respondió 200.
+  let i = 0;
+  async function trabajador(){
+    while(i < urls.length){
+      const url = urls[i++];
+      try{
+        if(await cache.match(url)){ ok++; continue; }
+        const r = await fetch(url, { mode: 'cors', cache: 'reload' });
+        if(r && r.ok){ await cache.put(url, r); ok++; }
+      }catch(e){}
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, trabajador));
   return { total, ok };
 }
 
