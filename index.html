@@ -4303,8 +4303,48 @@ function rumboMapa(){ return ROTACION ? map.getBearing() : 0; }
 // Diferencia angular más corta a - b, en (-180, 180]
 function difAngulo(a, b){ return ((a - b + 540) % 360) - 180; }
 
-const capaBaseOSM = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 18, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==',
+/* Mapa clásico con «zoom de respaldo»: si no hay mosaico guardado del zoom actual (sin señal), se toma el
+   de 1 a 5 niveles más alejado que sí esté en la caché y se recorta/amplía. Así las calles se ven (más
+   borrosas) en vez de quedar en blanco al acercar. Funciona con los mosaicos ya guardados antes. */
+const CapaOSMRespaldo = L.TileLayer.extend({
+  createTile: function(coords, done){
+    const self = this;
+    const cont = document.createElement('div');
+    cont.style.overflow = 'hidden';
+    const img = document.createElement('img');
+    img.alt = ''; img.setAttribute('role', 'presentation');
+    img.style.cssText = 'width:100%;height:100%;display:block;';
+    img.onload = function(){ done(null, cont); };
+    img.onerror = function(){ self._respaldoPadre(coords, cont, img, done); };
+    img.src = this._urlMosaico(coords.z, coords.x, coords.y);
+    cont.appendChild(img);
+    return cont;
+  },
+  _urlMosaico: function(z, x, y){
+    return 'https://' + 'abc'[(x + y) % 3] + '.tile.openstreetmap.org/' + z + '/' + x + '/' + y + '.png';   // misma regla de subdominio que la descarga
+  },
+  _respaldoPadre: async function(coords, cont, img, done){
+    try{
+      const cache = await caches.open('rutas-gc-tiles-v1');
+      const tam = this.getTileSize().x;
+      for(let dz = 1; dz <= 5 && coords.z - dz >= 0; dz++){
+        const px = coords.x >> dz, py = coords.y >> dz, pz = coords.z - dz;
+        const url = this._urlMosaico(pz, px, py);
+        const hit = await cache.match(url);
+        if(!hit) continue;
+        const k = Math.pow(2, dz);
+        img.style.cssText = 'position:absolute;display:block;max-width:none;width:' + (tam * k) + 'px;height:' + (tam * k) + 'px;left:' + (-(coords.x - px * k) * tam) + 'px;top:' + (-(coords.y - py * k) * tam) + 'px;';
+        img.onload = function(){ done(null, cont); };
+        img.onerror = function(){ done(null, cont); };
+        img.src = url;
+        return;
+      }
+    }catch(e){}
+    done(null, cont);   // sin respaldo: mosaico vacío (el fondo gris del mapa)
+  }
+});
+const capaBaseOSM = new CapaOSMRespaldo('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 18,
   attribution: '&copy; OpenStreetMap',
   ...ROT_TILE
 }).addTo(map);
@@ -4333,7 +4373,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '2-dic · v120';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '2-dic · v121';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -6640,6 +6680,38 @@ document.getElementById('btnLocate').addEventListener('click', () => {
     salirModoUbicacion(true);
   }
 });
+
+/* ---------- Punto de ubicación siempre activo ----------
+   Antes el punto solo se movía en el modo «siguiendo». Ahora, si el permiso de ubicación ya está concedido,
+   el punto azul se actualiza solo con el GPS (también sin internet) sin mover ni recentrar el mapa. */
+let watchPasivo = null;
+function iniciarPuntoUbicacionPasivo(){
+  if(watchPasivo !== null || !navigator.geolocation) return;
+  watchPasivo = navigator.geolocation.watchPosition(pos => {
+    const { latitude, longitude } = pos.coords;
+    ultimaUbicacionConocida = { lat: latitude, lng: longitude, ts: Date.now() };
+    try{ localStorage.setItem('gc_ultima_ubicacion', JSON.stringify(ultimaUbicacionConocida)); }catch(e){}
+    if(modoUbicacion === 'siguiendo') return;   // en ese modo ya lo mueve su propio seguimiento
+    colocarMarcadorUbicacion(latitude, longitude, false);
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 60000 });
+}
+function detenerPuntoUbicacionPasivo(){
+  if(watchPasivo !== null){ navigator.geolocation.clearWatch(watchPasivo); watchPasivo = null; }
+}
+(function(){
+  if(!navigator.geolocation) return;
+  const arrancar = () => { if(!document.hidden) iniciarPuntoUbicacionPasivo(); };
+  try{
+    if(navigator.permissions && navigator.permissions.query){
+      navigator.permissions.query({ name: 'geolocation' }).then(r => { if(r.state === 'granted') arrancar(); }).catch(() => {});
+    }
+  }catch(e){}
+  document.addEventListener('visibilitychange', () => {
+    if(document.hidden) detenerPuntoUbicacionPasivo();
+    else if(ultimaUbicacionConocida) iniciarPuntoUbicacionPasivo();
+  });
+  document.getElementById('btnLocate').addEventListener('click', () => { setTimeout(iniciarPuntoUbicacionPasivo, 1500); });
+})();
 
 /* ---------- Rotación del mapa: brújula, giro con el teléfono y giro con los dedos ----------
    - Dos dedos: giras y haces zoom a la vez (plugin leaflet-rotate).
