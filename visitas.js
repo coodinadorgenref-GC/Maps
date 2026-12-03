@@ -313,17 +313,32 @@ function iniciarSync() {
   } catch (e) { errSync = 'error'; }
 }
 function sincronizarLuego() { clearTimeout(timerSync); timerSync = setTimeout(empujar, 1500); }
-async function empujar() {
-  if (empujando || !cargado || !navigator.onLine || !fb() || !fbListo()) return;
-  const u = usr(); if (!u) return;
+let ultErrMsg = '';
+const limpiarDoc = o => { try { return JSON.parse(JSON.stringify(o)); } catch (e) { return Object.assign({}, o); } }; // Firestore rechaza campos undefined
+async function empujar(forzar) {
+  if ((empujando && !forzar) || !cargado || !navigator.onLine || !fb() || !fbListo()) return null;
+  const u = usr(); if (!u) return null;
   const pv = [...V.values()].filter(v => v.pend && v.owner === u), pp = [...PL.values()].filter(p => p.pend && p.owner === u);
-  if (!pv.length && !pp.length) return;
+  if (!pv.length && !pp.length) return null;
   empujando = true;
   try {
-    for (const v of pv) { const c = Object.assign({}, v); delete c.pend; await conTope(fb().collection('visitas_ruta').doc(v.id).set(c), 8000); if (v.upd === c.upd) { v.pend = false; idbPut('visitas', v); } }
-    for (const p of pp) { const c = Object.assign({}, p); delete c.pend; await conTope(fb().collection('planes_ruta').doc(p.id.replace(/[\/\s]/g, '_')).set(c), 8000); if (p.upd === c.upd) { p.pend = false; idbPut('planes', p); } }
-    errSync = ''; ultSync = Date.now(); metaSet('ultSync', ultSync);
-  } catch (e) { errSync = (e && e.code) || 'error'; }
+    // en PARALELO y cada uno por su cuenta: uno que falle no frena a los demás, y toda la pasada dura ~10 s como máximo
+    const enviar = async (col, id, obj, store) => {
+      const c = limpiarDoc(obj); delete c.pend;
+      await conTope(fb().collection(col).doc(id).set(c), 10000);
+      if (obj.upd === c.upd) { obj.pend = false; idbPut(store, obj); }
+    };
+    const res = await Promise.allSettled([
+      ...pv.map(v => enviar('visitas_ruta', v.id, v, 'visitas')),
+      ...pp.map(p => enviar('planes_ruta', p.id.replace(/[\/\s]/g, '_'), p, 'planes'))
+    ]);
+    const fallos = res.filter(r => r.status === 'rejected');
+    if (fallos.length) {
+      const e = fallos[0].reason; errSync = (e && e.code) || 'error'; ultErrMsg = String((e && e.message) || '').slice(0, 90);
+      try { console.warn('[Rutas] no se enviaron ' + fallos.length + ' de ' + res.length, fallos.slice(0, 3).map(f => f.reason)); } catch (x) {}
+    } else { errSync = ''; ultErrMsg = ''; ultSync = Date.now(); metaSet('ultSync', ultSync); }
+    return { ok: res.length - fallos.length, total: res.length, err: errSync };
+  } catch (e) { errSync = (e && e.code) || 'error'; ultErrMsg = String((e && e.message) || '').slice(0, 90); return { ok: 0, total: 0, err: errSync }; }
   finally { empujando = false; refrescar(); }
 }
 const pendientesEnvio = () => { const u = usr(); return [...V.values()].filter(v => v.pend && v.owner === u).length + [...PL.values()].filter(p => p.pend && p.owner === u).length; };
@@ -332,7 +347,7 @@ function estadoSyncTexto() {
   if (errSync === 'permission-denied') return '⚠️ No se puede sincronizar: faltan permisos en Firestore para visitas_ruta y planes_ruta. Todo se guarda en este aparato.';
   if (window._fsRoto) return '⚠️ El motor de Firestore se trabó en este aparato' + (n ? ' (' + n + ' por enviar, a salvo en este aparato)' : '') + '. Pulsa «Sincronizar ahora» para repararlo.';
   if (!navigator.onLine) return 'Sin conexión: todo se guarda en este aparato' + (n ? ' (' + n + ' por enviar)' : '') + ' y se envía solo al volver la señal.';
-  if (errSync) return '⚠️ No se pudo sincronizar ahora' + (n ? ' (' + n + ' por enviar)' : '') + '. Se reintenta solo.';
+  if (errSync) return '⚠️ No se pudo sincronizar ahora' + (n ? ' (' + n + ' por enviar)' : '') + ' [' + errSync + (ultErrMsg ? ': ' + ultErrMsg : '') + ']. Se reintenta solo.';
   if (!fbListo()) return 'Conectando con el servidor…' + (n ? ' (' + n + ' por enviar)' : '') + ' Se reintenta solo.';
   return n ? 'Enviando ' + n + ' cambio' + (n === 1 ? '' : 's') + '…' : 'Todo sincronizado.';
 }
@@ -720,7 +735,7 @@ const API = {
   render: render, htmlBarra: htmlBarra, htmlParada: htmlParada, registrarRuta: registrarRuta, quitarPorProspecto: quitarPorProspecto, siguientePendiente: siguientePendiente,
   enlazar: root => { if (!root) return; root.querySelectorAll('[data-vs-a]').forEach(b => { if (b._vs) return; b._vs = 1; b.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); accionExtra(b.dataset.vsA, b.dataset.vsId, b.dataset.vsX); }); }); },
   resumen: () => ({ visitas: V.size, planes: PL.size, pendientesEnvio: pendientesEnvio(), ultSync: ultSync, errorAlmacen: errorAlmacen, errSync: errSync, cargado: cargado }),
-  sincronizarAhora: () => { if (window._fsRoto && typeof repararCacheFirestore === 'function') { try { toast('Reparando conexión…'); } catch (e) {} repararCacheFirestore(true); return; } try { reintentarFirebaseVentaRutaYa(); } catch (e) {} subKey = ''; latido(); refrescar(); },
+  sincronizarAhora: () => { if (window._fsRoto && typeof repararCacheFirestore === 'function') { try { toast('Reparando conexión…'); } catch (e) {} repararCacheFirestore(true); return; } try { reintentarFirebaseVentaRutaYa(); } catch (e) {} subKey = ''; iniciarSync(); refrescar(); return empujar(true).then(r => { try { toast(!r ? 'Nada pendiente por enviar' : r.ok === r.total ? 'Enviado ✔ (' + r.ok + ')' : 'No se pudo enviar (' + (r.total - r.ok) + ' de ' + r.total + '): ' + r.err); } catch (e) {} return r; }); },
   asegurar: asegurar,
   _t: { V: V, PL: PL, programar: programar, reprogramar: reprogramar, quitar: quitar, omitirSugerida: omitirSugerida, marcarHecha: marcarHecha, ciclo: ciclo, candidatosZona: candidatosZona, sugeridasDia: sugeridasDia, rankingZonas: rankingZonas,
     ponerZonas: ponerZonas, ponerHorario: ponerHorario, sugerirSemana: sugerirSemana, textoPlan: textoPlan, textoIcs: textoIcs, migrar: migrar, delDia: delDia, lunesDe: lunesDe, sumaDias: sumaDias, fechaLarga: fechaLarga, horaTxt: horaTxt, setObs: setObs, agregarFolio: agregarFolio, marcarFolio: marcarFolio, confirmarSugeridas: confirmarSugeridas, ordenar: ordenar, htmlHoy: htmlHoy, htmlSemana: htmlSemana, htmlEquipo: htmlEquipo }
