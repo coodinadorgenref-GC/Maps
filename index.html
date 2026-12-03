@@ -1099,9 +1099,9 @@ html[data-theme="claro"] .text-dim, html[data-theme="claro"] .drawer-sub{ color:
   <button class="drawer-item" id="btnFit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3l2.3 2.3-2.89 2.87 1.42 1.42L18.7 6.7 21 9V3zM3 9l2.3-2.3 2.87 2.89 1.42-1.42L6.7 5.3 9 3H3zm6 12l-2.3-2.3 2.89-2.87-1.42-1.42L5.3 17.3 3 15v6zm12-6l-2.3 2.3-2.87-2.89-1.42 1.42 2.89 2.87L15 21h6z"/></svg><span class="txt">Ver todos en el mapa</span></button>
 
   <div class="drawer-section">Rutas</div>
-  <button class="drawer-item" id="btnPlanRuta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.71 11.29l-9-9a.996.996 0 0 0-1.41 0l-9 9a.996.996 0 0 0 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9a.996.996 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg><span class="txt">Planear ruta nueva</span><span class="estado"></span></button>
+  <button class="drawer-item" id="btnPlanRuta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.71 11.29l-9-9a.996.996 0 0 0-1.41 0l-9 9a.996.996 0 0 0 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9a.996.996 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg><span class="txt">Armar ruta en el mapa</span><span class="estado"></span></button>
   <button class="drawer-item" id="btnRutaActual" style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg><span class="txt">Ruta actual</span></button>
-  <button class="drawer-item" id="btnAgenda"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z"/></svg><span class="txt">Próximas rutas</span></button>
+  <button class="drawer-item" id="btnAgenda"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z"/></svg><span class="txt">Rutas (hoy y semana)</span></button>
 
   <div class="drawer-section" id="secMusica" hidden>Música</div>
   <button class="drawer-item" id="btnMusica" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg><span class="txt">Música</span></button>
@@ -1119,6 +1119,7 @@ html[data-theme="claro"] .text-dim, html[data-theme="claro"] .drawer-sub{ color:
   </button>
 
   <div class="drawer-sep"></div>
+  <button class="drawer-item" id="btnDiagnostico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3a4.237 4.237 0 0 0-6 0zm-4-4l2 2a7.074 7.074 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><span class="txt">Diagnóstico sin conexión</span></button>
   <button class="drawer-item" id="btnAjustesHeader"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg><span class="txt">Configuración</span></button>
 
   <button class="drawer-item salir" id="btnCerrarSesion" onclick="cerrarSesionMaps()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7l-1.41 1.41L17.17 10H8v2h9.17l-1.58 1.59L17 15l4-4zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg><span class="txt">Cerrar sesión</span></button>
@@ -1364,7 +1365,8 @@ html[data-theme="claro"] .text-dim, html[data-theme="claro"] .drawer-sub{ color:
 <script src="nota-venta.js"></script>
 <script src="logos-marcas.js"></script>
 <script src="cotizador.js"></script>
-<script src="rutas-entrega.js"></script>
+<script src="visitas.js"></script>
+<script src="diagnostico.js"></script>
 <script src="promos-imagen.js"></script>
 <script src="spotify.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>  
@@ -4374,7 +4376,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '3-dic · v123';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '3-dic · v124';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -7502,7 +7504,7 @@ function volverAlMapa(){
 // ahí mismo y no siempre a la Lista.
 let origenNav = 'mapa';
 let scrollOrigenGuardado = 0; // posición de la lista/tabla de la que se salió, para volver al mismo lugar
-const ETIQUETA_ORIGEN = { lista: 'Lista', agenda: 'Próximas rutas', mapa: 'Mapa' };
+const ETIQUETA_ORIGEN = { lista: 'Lista', agenda: 'Rutas', mapa: 'Mapa' };
 
 function cambiarTab(tab, origen){
   if(origen) origenNav = origen;
@@ -7586,7 +7588,7 @@ function renderSheetTabs(){
     zonas: 'Mapas descargados',
     ajustes: 'Configuración',
     clima: 'Clima',
-    agenda: 'Próximas rutas',
+    agenda: 'Rutas',
     almacen: 'Almacén móvil',
     misventas: 'Historial',
     preciosesp: 'Precios especiales',
@@ -7804,6 +7806,7 @@ const HORIZONTE_PRONOSTICO_DIAS = 16; // más allá de esto, Open-Meteo ya no da
 // última visita), pero aquí en formato de tabla simple para planear la
 // semana/quincena/mes sin tener que abrir el clima de cada una.
 function renderAgenda(){
+  if(window.Visitas){ Visitas.render(sheetBody); return; }   // v124: Hoy / Semana / Equipo (visitas.js); lo de abajo queda solo como respaldo
   const visitas = obtenerProximasVisitasProgramadas(200);
   if(visitas.length === 0){
     sheetBody.innerHTML = `<div class="empty">Ningún prospecto tiene todavía frecuencia (Semanal/Quincenal/Mensual) + fecha de última visita registrada, así que no hay rutas próximas que calcular. Se llena al editar cada prospecto.</div>`;
@@ -8484,6 +8487,7 @@ function calcularYMostrarRuta(){
 
   const construir = (origen) => {
     rutaCalculada = { origen, paradas: optimizarRuta(origen, seleccionados) };
+    if(window.Visitas) Visitas.registrarRuta(rutaCalculada.paradas);   // v124: la ruta queda como visitas de hoy
     dibujarLineaRuta();
     salirModoRutaEnMapa();
     cambiarTab('ruta', 'mapa');
@@ -8493,21 +8497,34 @@ function calcularYMostrarRuta(){
   obtenerUbicacionReciente(120000, construir, () => construir(null));
 }
 
-// Abre en el mapa una ruta de entregas guardada (la usa rutas-entrega.js). Conserva el orden con que se guardó.
-function cargarRutaDeEntregas(paradas, entregaId){
-  rutaCalculada = { origen: null, paradas: paradas.slice(), entregaId };
+// Abre en el mapa la ruta del día (visitas.js). Conserva el orden que ya trae.
+function cargarRutaDelDia(paradas, origen){
+  rutaCalculada = { origen: origen || null, paradas: paradas.slice() };
   dibujarLineaRuta();
   try{ salirModoRutaEnMapa(); }catch(e){}
   cambiarTab('ruta', 'mapa');
-  obtenerUbicacionReciente(120000, (o) => {
-    if(rutaCalculada && rutaCalculada.entregaId === entregaId){ rutaCalculada.origen = o; dibujarLineaRuta(); if(currentTab === 'ruta') renderRuta(); }
+  if(!origen) obtenerUbicacionReciente(120000, (o) => {
+    if(rutaCalculada){ rutaCalculada.origen = o; dibujarLineaRuta(); if(currentTab === 'ruta') renderRuta(); }
   }, () => {});
+}
+
+// Marca la visita de un prospecto (la usa visitas.js al tocar «Visita hecha»). ts = null deshace.
+function registrarVisitaProspecto(id, ts){
+  const p = prospectos.find(x => String(x.id) === String(id));
+  if(!p) return;
+  p.fechaUltimaVisita = ts || null;
+  p.pendienteSync = true;
+  p.actualizadoEn = Date.now();
+  guardarProspectos(prospectos);
+  renderMarcadores();
+  actualizarHeader();
+  syncPendientes();
 }
 
 function renderRuta(){
   if(!rutaCalculada || rutaCalculada.paradas.length === 0){
-    sheetBody.innerHTML = (window.RutasEntrega ? RutasEntrega.htmlBarra() : '') + `<div class="empty">Toca el icono de "cómo llegar" junto al buscador (o ☰ → Planear ruta nueva), marca los prospectos a visitar hoy tocándolos, y presiona "Calcular ruta" en la barra de arriba.</div>`;
-    if(window.RutasEntrega) RutasEntrega.enlazar(sheetBody);
+    sheetBody.innerHTML = (window.Visitas ? Visitas.htmlBarra() : '') + `<div class="empty">No hay una ruta abierta en el mapa. Abre ☰ → Rutas para ver tu día y tu semana, o toca el icono de "cómo llegar" junto al buscador para armar una ruta eligiendo prospectos en el mapa.</div>`;
+    if(window.Visitas) Visitas.enlazar(sheetBody);
     return;
   }
   const { origen, paradas } = rutaCalculada;
@@ -8523,7 +8540,7 @@ function renderRuta(){
         <div class="info">
           <div class="name">${escapeHtml(p.nombre)}</div>
           <div class="meta">${i === 0 && !origen ? 'Punto de partida' : d.toFixed(1) + ' km desde la parada anterior'}${p.municipio ? ' · ' + escapeHtml(p.municipio) : ''}</div>
-          ${window.RutasEntrega ? RutasEntrega.htmlParada(p) : ''}
+          ${window.Visitas ? Visitas.htmlParada(p) : ''}
         </div>
         <div class="fila-acciones">
           <button class="ir-parada" data-id="${p.id}" title="Ir a esta parada (una sola parada: funciona sin internet con el mapa descargado)">🧭</button>
@@ -8543,7 +8560,7 @@ function renderRuta(){
       <div style="font-size:12px; color:var(--text-dim);">Ruta optimizada${origen ? ' desde tu ubicación actual' : ''} para evitar vueltas y cruces cuando hay negocios muy juntos. ✕ la quita solo de esta ruta; 🗑 la elimina definitivamente.${rutaCalculada.distanciaRealKm == null ? ' La distancia es aproximada (línea recta); si hay señal, se ajusta sola a la ruta real por calles.' : ''}</div>
     </div>
     <div id="climaRutaBox" style="font-size:12px; color:var(--text-dim); background:var(--surface-2); border-radius:10px; padding:8px 10px; margin-bottom:12px;">Consultando clima de la ruta…</div>
-    ${window.RutasEntrega ? RutasEntrega.htmlBarra() : ''}
+    ${window.Visitas ? Visitas.htmlBarra() : ''}
     ${filas}
     <div class="save-row" style="margin-top:14px;">
       <button class="btn primary" id="btnSiguienteParada" style="flex:2">➡️ Siguiente parada · Google Maps</button>
@@ -8576,7 +8593,7 @@ function renderRuta(){
   });
 
   actualizarClimaRuta(paradas[paradas.length - 1]);
-  if(window.RutasEntrega) RutasEntrega.enlazar(sheetBody);
+  if(window.Visitas) Visitas.enlazar(sheetBody);
 
   document.getElementById('btnAbrirGoogleMaps').addEventListener('click', abrirEnGoogleMaps);
   document.getElementById('btnSiguienteParada').addEventListener('click', () => abrirParadaEnMapas(paradaSiguienteDeRuta(), 'google'));
@@ -8601,6 +8618,7 @@ function renderRuta(){
 function quitarParadaDeRuta(id){
   if(!rutaCalculada) return;
   const restantes = rutaCalculada.paradas.filter(p => p.id !== id);
+  if(window.Visitas) Visitas.quitarPorProspecto(id);
   seleccionRuta.delete(id);
   rutaCalculada = restantes.length === 0
     ? null
@@ -8614,7 +8632,7 @@ function quitarParadaDeRuta(id){
 // Primera parada de la ruta que aún no tiene visita registrada HOY (si todas están hechas, la última).
 function paradaSiguienteDeRuta(){
   if(!rutaCalculada || !rutaCalculada.paradas.length) return null;
-  if(rutaCalculada.entregaId && window.RutasEntrega){ const sp = RutasEntrega.siguientePendiente(); if(sp) return sp; }   // ruta de entregas: la primera con folios por entregar
+  if(window.Visitas){ const sp = Visitas.siguientePendiente(); if(sp && rutaCalculada.paradas.some(par => String(par.id) === String(sp.id))) return sp; }   // visitas de hoy: la primera pendiente
   const hoy = inicioDelDia(Date.now());
   const pend = rutaCalculada.paradas.find(par => {
     const p = prospectos.find(x => x.id === par.id) || par;
