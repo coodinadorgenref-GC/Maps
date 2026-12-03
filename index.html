@@ -1901,7 +1901,17 @@ async function _ejecutarCierreSesionMaps(){
 const appVentaRuta = firebase.initializeApp(firebaseConfig, "venta-ruta");
 const dbVentaRuta = appVentaRuta.firestore();
 
-dbVentaRuta.enablePersistence({ synchronizeTabs: true }).catch(err => {
+/* v128 — Persistencia de UNA sola pestaña (sin synchronizeTabs). El modo multi-pestaña coordina las pestañas con localStorage;
+   si localStorage se llena (esta app guarda muchas cachés ahí) el SDK truena con "INTERNAL ASSERTION FAILED: Unexpected state"
+   y deja trabado todo Firestore. En una sola pestaña no usa localStorage. Una 2.ª pestaña simplemente trabaja sin caché offline. */
+try{
+  if(!localStorage.getItem('gc_fs_ls_limpio_v128')){
+    // una vez: borrar las claves de coordinación que el modo multi-pestaña dejó ocupando espacio
+    Object.keys(localStorage).forEach(k => { if(k.indexOf('firestore_') === 0) localStorage.removeItem(k); });
+    localStorage.setItem('gc_fs_ls_limpio_v128', '1');
+  }
+}catch(e){}
+dbVentaRuta.enablePersistence().catch(err => {
     console.warn("Persistencia offline no disponible:", err.code);
 });
 let firebaseVentaRutaListo = false;
@@ -1930,6 +1940,7 @@ async function repararCacheFirestore(forzar){
     catch(e){ res(); }
   });
   await Promise.race([Promise.all([...nombres].map(borrar)), new Promise(r => setTimeout(r, 4000))]);
+  try{ Object.keys(localStorage).forEach(k => { if(k.indexOf('firestore_') === 0) localStorage.removeItem(k); }); }catch(e){}
   location.reload();
   return true;
 }
@@ -1937,6 +1948,12 @@ function _fsDetectado(msg){
   const m = String(msg || '');
   if(!(/FIRESTORE/i.test(m) && /INTERNAL ASSERTION FAILED/i.test(m))) return;
   window._fsRoto = true;
+  try{  // diagnóstico: cuánto ocupa localStorage y qué claves pesan más (console.warn, no console.error)
+    const filas = Object.keys(localStorage).map(k => [k, (localStorage.getItem(k) || '').length]).sort((a, b) => b[1] - a[1]);
+    const total = filas.reduce((t, f) => t + f[1], 0);
+    window._fsLsInfo = { totalCaracteres: total, top: filas.slice(0, 6) };
+    console.warn('[GC] localStorage ≈ ' + Math.round(total / 1024) + ' KB (límite típico ~5000 KB). Claves más pesadas:', filas.slice(0, 6));
+  }catch(e){}
   repararCacheFirestore(false);
 }
 window.addEventListener('error', e => _fsDetectado(e && (e.message || (e.error && e.error.message))));
@@ -4435,7 +4452,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '3-dic · v127';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '3-dic · v128';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
