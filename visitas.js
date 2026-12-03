@@ -152,8 +152,16 @@ function candidatosZona(zonas, fecha, holgura) {
 }
 function sugeridasDia(fecha) {
   const pl = planDe(fecha), d = pl && pl.dias[fecha]; if (!d || !(d.zonas || []).length) return [];
-  const libre = Math.max(0, tope() - delDia(fecha).length);
-  return candidatosZona(d.zonas, fecha).slice(0, libre);
+  const libre = Math.max(0, tope() - delDia(fecha).length), cands = candidatosZona(d.zonas, fecha);
+  if (d.zonas.length < 2) return cands.slice(0, libre);
+  // Varias poblaciones el mismo día: por turnos, el más urgente de cada una (si no, todas las sugeridas saldrían de la primera).
+  const grupos = d.zonas.map(z => cands.filter(c => coincideZona(c.p, [norm(z)]))), usados = new Set(), out = [];
+  for (let r = 0; out.length < libre; r++) {
+    let hubo = false;
+    grupos.forEach(g => { const c = g.filter(x => !usados.has(String(x.p.id)))[0]; if (c && out.length < libre) { usados.add(String(c.p.id)); out.push(c); hubo = true; } });
+    if (!hubo) break;
+  }
+  return out.sort((a, b) => b.score - a.score);
 }
 function rankingZonas(fecha) {
   const mapa = {}, f0 = ini(fechaDeIso(fecha || hoyIso()).getTime()), u = usr();
@@ -177,6 +185,44 @@ function confirmarSugeridas(fecha) {
   fin(null);
 }
 
+/* ───────────── Ubicación de cada población ─────────────
+   1) localidades.json (centro de cada localidad, ya guardado en el celular: funciona sin internet)
+   2) promedio de los prospectos de esa población  3) búsqueda en línea al agregarla (se guarda en el aparato) */
+let LOC = null, locCarga = null;
+function cargarLocalidades() {
+  if (locCarga) return locCarga;
+  locCarga = fetch('./localidades.json').then(r => r.json()).then(a => { LOC = {}; (a || []).forEach(x => { const k = norm(x[0]); if (!LOC[k] || (x[3] || 0) > (LOC[k][3] || 0)) LOC[k] = x; }); refrescar(); }).catch(() => { locCarga = null; });
+  return locCarga;
+}
+const LS_UBIC = 'gc_zonas_ubic_v1';
+const leerUbic = () => { try { return JSON.parse(localStorage.getItem(LS_UBIC) || '{}') || {}; } catch (e) { return {}; } };
+function ubicZona(z) {
+  const k = norm(z); if (!k) return null;
+  if (LOC && LOC[k]) return { lat: Number(LOC[k][1]), lng: Number(LOC[k][2]), fuente: 'catalogo' };
+  const ps = P().filter(p => elegible(p) && coincideZona(p, [k]));
+  if (ps.length) return { lat: ps.reduce((a, p) => a + Number(p.lat), 0) / ps.length, lng: ps.reduce((a, p) => a + Number(p.lng), 0) / ps.length, fuente: 'prospectos' };
+  const g = leerUbic()[k]; return g || null;
+}
+async function geocodificar(z) {
+  if (!navigator.onLine || !z) return; const k = norm(z); if (leerUbic()[k]) return;
+  const ctl = new AbortController(), corte = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=mx&accept-language=es&q=' + encodeURIComponent(z), { signal: ctl.signal });
+    const a = await r.json();
+    if (a && a[0] && isFinite(a[0].lat)) { const u = leerUbic(); u[k] = { lat: Number(a[0].lat), lng: Number(a[0].lon), fuente: 'busqueda' }; localStorage.setItem(LS_UBIC, JSON.stringify(u)); refrescar(); }
+  } catch (e) {} finally { clearTimeout(corte); }
+}
+function distKm(a, b) { const R = 6371, rad = x => x * Math.PI / 180, dl = rad(b.lat - a.lat), dg = rad(b.lng - a.lng), h = Math.sin(dl / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dg / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
+function recorridoTxt(zonas) {
+  const u = (zonas || []).map(z => ({ z: z, u: ubicZona(z) })); if (u.length < 2 || u.some(x => !x.u)) return '';
+  let km = 0; for (let i = 1; i < u.length; i++) km += distKm(u[i - 1].u, u[i].u);
+  return `<div class="vs-dim" style="margin-top:6px">Recorrido: ${u.map(x => esc(x.z)).join(' → ')} · ≈ ${Math.round(km)} km en línea recta entre poblaciones</div>`;
+}
+function htmlZonasIr(fecha, zonas) {
+  const it = (zonas || []).map((z, k) => ({ z: z, k: k, u: ubicZona(z) })); if (!it.some(x => x.u)) return '';
+  return `<div style="margin:8px 0">${it.map(x => x.u ? `<button class="vs-chip" data-vs-a="ir-zona" data-vs-id="${esc(fecha)}" data-vs-x="${x.k}">🧭 Ir a ${esc(x.z)}</button>` : `<span class="vs-chip add">${esc(x.z)} · sin ubicación</span>`).join('')}</div>`;
+}
+
 /* ───────────── Plan semanal ───────────── */
 const planId = (u, lunes) => u + '|' + lunes;
 function planDe(fecha) { return PL.get(planId(usr(), lunesDe(fecha))) || null; }
@@ -186,7 +232,7 @@ function planEdit(fecha) {
   if (!pl.dias[fecha]) pl.dias[fecha] = { zonas: [], ini: '09:00', fin: '17:00', nota: '' };
   return pl;
 }
-function ponerZonas(fecha, zonas) { const pl = planEdit(fecha); pl.dias[fecha].zonas = zonas.slice(0, 4); guardarPlan(pl); refrescar(); }
+function ponerZonas(fecha, zonas) { const pl = planEdit(fecha); pl.dias[fecha].zonas = zonas.slice(0, 6); guardarPlan(pl); zonas.forEach(z => { if (!ubicZona(z)) geocodificar(z); }); refrescar(); }
 function ponerHorario(fecha, a, b) { const pl = planEdit(fecha); pl.dias[fecha].ini = a || '09:00'; pl.dias[fecha].fin = b || '17:00'; guardarPlan(pl); refrescar(); }
 function sugerirSemana(lunes) {
   const usadas = new Set(); for (let i = 0; i < 6; i++) { const d = planDe(sumaDias(lunes, i)); const z = d && d.dias[sumaDias(lunes, i)]; (z ? z.zonas : []).forEach(x => usadas.add(norm(x))); }
@@ -293,11 +339,11 @@ function estadoSyncTexto() {
 const LS_COT = () => 'gc_rutas_cot_cache_v1:' + usr();
 const leerCot = () => { try { return JSON.parse(localStorage.getItem(LS_COT()) || '[]') || []; } catch (e) { return []; } };
 function recordarCot(lista) { try { const m = {}; leerCot().concat(lista).forEach(c => { if (c && c.folio) m[c.folio] = c; }); localStorage.setItem(LS_COT(), JSON.stringify(Object.values(m).slice(-300))); } catch (e) {} }
-const compacta = c => ({ folio: String(c.folio || ''), cliente: String(c.cliente || ''), telefono: String(c.telefono || ''), total: Number(c.total) || 0, estado: String(c.estado || ''),
+const compacta = c => ({ idCliente: String(c.idCliente || ''), folio: String(c.folio || ''), cliente: String(c.cliente || ''), telefono: String(c.telefono || ''), total: Number(c.total) || 0, estado: String(c.estado || ''),
   items: (c.items || []).slice(0, 60).map(it => ({ c: Number(it.cantidad) || 1, d: String(it.descripcion || it.sku || '').slice(0, 90), s: String(it.sku || '') })) });
 async function buscarCot(texto) {
   const t = String(texto || '').trim(), tn = t.toLowerCase();
-  const local = () => leerCot().filter(c => !tn || [c.folio, c.cliente, c.telefono].join(' ').toLowerCase().indexOf(tn) !== -1).slice(0, 30);
+  const local = () => leerCot().filter(c => !tn || [c.folio, c.cliente, c.telefono, c.idCliente].join(' ').toLowerCase().indexOf(tn) !== -1).slice(0, 30);
   if (!navigator.onLine) return { ok: true, offline: true, lista: local() };
   const ctl = new AbortController(), corte = setTimeout(() => ctl.abort(), 20000);
   try {
@@ -372,7 +418,7 @@ function htmlFolios(v) {
     fs.filter(f => (f.items || []).length).map(f => `<details class="vs-dim" style="margin-top:4px"><summary>${esc(f.folio)}: ${f.items.length} producto${f.items.length === 1 ? '' : 's'}</summary>${f.items.map(i => `<div>${esc(i.c)} × ${esc(i.d)}${i.s ? ' (' + esc(i.s) + ')' : ''}</div>`).join('')}</details>`).join('');
 }
 function htmlVisita(v, i, soloLeer) {
-  return `<div class="vs-v ${v.estado}"><div class="vs-vh"><span class="vs-n">${i + 1}</span><div class="vs-nm"><b>${esc(v.nombre)}</b><div class="vs-dim">${esc(lugarDe(v))}</div></div>${soloLeer ? '' : `<button class="vs-mas" data-vs-a="mas" data-vs-id="${esc(v.id)}" aria-label="Más opciones">⋯</button>`}</div>
+  return `<div class="vs-v ${v.estado}"><div class="vs-vh"><span class="vs-n">${i + 1}</span><div class="vs-nm"><b>${esc(v.nombre)}</b><div class="vs-dim">${esc(lugarDe(v))}</div>${v.cli ? `<div class="vs-dim">Cliente: ${esc(v.cli.nombre)}${v.cli.id ? ' · ID ' + esc(v.cli.id) : ''}</div>` : ''}</div>${soloLeer ? '' : `<button class="vs-mas" data-vs-a="mas" data-vs-id="${esc(v.id)}" aria-label="Más opciones">⋯</button>`}</div>
     ${v.obs ? `<div class="vs-obs">${esc(v.obs)}</div>` : ''}${htmlFolios(v)}
     ${soloLeer ? '' : `<div class="vs-acc"><button class="pri" data-vs-a="hecha" data-vs-id="${esc(v.id)}">${v.estado === 'hecha' ? '✓ Visitada (deshacer)' : 'Visita hecha'}</button><button data-vs-a="ir" data-vs-id="${esc(v.id)}" aria-label="Ir a esta parada">🧭</button><button data-vs-a="ficha" data-vs-id="${esc(v.id)}">Ficha</button></div>`}</div>`;
 }
@@ -380,10 +426,12 @@ function htmlHoy() {
   const f = hoyIso(), vs = delDia(f), pl = planDe(f), d = pl && pl.dias[f], hechas = vs.filter(v => v.estado === 'hecha').length, sug = sugeridasDia(f);
   const atras = activas().filter(v => v.estado === 'pendiente' && v.fecha < f && v.fecha >= sumaDias(f, -14));
   let h = `<div style="font-weight:700;font-size:15px">${esc(fechaLarga(f))}</div><div class="vs-dim">${d && d.zonas.length ? esc(d.zonas.join(' / ')) + ' · ' + horaTxt(d.ini) + ' - ' + horaTxt(d.fin) : 'Sin población asignada hoy. Asígnala en «Semana» o agrega paradas desde el mapa.'}</div>`;
+  if (d && d.zonas.length) h += htmlZonasIr(f, d.zonas);
   if (vs.length) h += `<div class="vs-prog"><i style="width:${Math.round(hechas * 100 / vs.length)}%"></i></div><div class="vs-dim" style="margin-bottom:10px">${hechas} de ${vs.length} visita${vs.length === 1 ? '' : 's'}</div>`;
   if (sug.length) h += `<div class="vs-dia"><b>${sug.length} sugerida${sug.length === 1 ? '' : 's'} para hoy</b><div class="vs-dim">Según la frecuencia de cada prospecto en ${esc(d.zonas.join(' / '))}.</div>${sug.slice(0, 5).map(x => `<div class="vs-fila"><div class="t"><b>${esc(x.p.nombre)}</b><div class="vs-dim">${esc(x.p.localidad || x.p.municipio || '')}${x.tipo === 'nunca' ? ' · sin visita previa' : x.atraso > 0 ? ' · vencida hace ' + x.atraso + ' d' : ''}</div></div><button class="vs-btn" data-vs-a="quitar-sug" data-vs-id="${esc(x.p.id)}" data-vs-x="${f}" aria-label="Quitar sugerida">✕</button></div>`).join('')}${sug.length > 5 ? `<div class="vs-dim">y ${sug.length - 5} más…</div>` : ''}<button class="vs-btn pri blk" data-vs-a="conf-sug" data-vs-id="${f}">Programar las ${sug.length}</button></div>`;
   h += vs.length ? vs.map((v, i) => htmlVisita(v, i)).join('') : (sug.length ? '' : '<div class="empty">No hay visitas para hoy.</div>');
   if (vs.some(v => v.estado !== 'hecha')) h += `<button class="vs-btn pri blk" data-vs-a="ruta-mapa">🗺 Ver ruta en el mapa</button>`;
+  h += `<button class="vs-btn blk" data-vs-a="cliente" data-vs-id="${f}">🔎 Buscar cliente y programar visita</button>`;
   h += `<button class="vs-btn blk" data-vs-a="agregar-mapa">＋ Agregar paradas desde el mapa</button>`;
   if (atras.length) h += `<div style="margin-top:14px;font-weight:700;font-size:14px">Atrasadas (${atras.length})</div>` + atras.sort((a, b) => a.fecha < b.fecha ? 1 : -1).map(v => `<div class="vs-fila"><div class="t"><b>${esc(v.nombre)}</b><div class="vs-dim">${esc(fechaCorta(v.fecha))} · ${esc(v.localidad || v.municipio || '')}</div></div><button class="vs-btn" data-vs-a="mas" data-vs-id="${esc(v.id)}">⋯</button><button class="vs-btn" data-vs-a="hoy-mover" data-vs-id="${esc(v.id)}">Pasar a hoy</button></div>`).join('');
   return h;
@@ -395,8 +443,9 @@ function htmlSemana() {
   for (let i = 0; i < 6; i++) {
     const f = sumaDias(lunes, i), pl = planDe(f), d = pl && pl.dias[f] || { zonas: [], ini: '09:00', fin: '17:00' }, vs = delDia(f), sug = sugeridasDia(f), abierta = abierto === f;
     h += `<div class="vs-dia ${f === h0 ? 'hoy' : ''}"><div class="vs-dh"><b>${esc(fechaLarga(f))}</b><button class="vs-chip" style="margin:0" data-vs-a="hor" data-vs-id="${f}">${horaTxt(d.ini)} - ${horaTxt(d.fin)}</button></div>
-      <div>${d.zonas.map((z, k) => `<span class="vs-chip">${esc(z)} <button style="border:0;background:none;color:var(--text-dim);font-size:16px;min-width:24px" data-vs-a="zona-quita" data-vs-id="${f}" data-vs-x="${k}" aria-label="Quitar población">✕</button></span>`).join('')}<button class="vs-chip add" data-vs-a="zonas" data-vs-id="${f}">＋ Población</button></div>
+      <div>${d.zonas.map((z, k) => `<span class="vs-chip">${ubicZona(z) ? '📍 ' : ''}${esc(z)} <button style="border:0;background:none;color:var(--text-dim);font-size:16px;min-width:24px" data-vs-a="zona-quita" data-vs-id="${f}" data-vs-x="${k}" aria-label="Quitar población">✕</button></span>`).join('')}<button class="vs-chip add" data-vs-a="zonas" data-vs-id="${f}">＋ Población</button></div>${recorridoTxt(d.zonas)}
       <div class="vs-dim" style="margin-top:6px">${vs.length} programada${vs.length === 1 ? '' : 's'}${sug.length ? ' · ' + sug.length + ' sugerida' + (sug.length === 1 ? '' : 's') : ''}${vs.length || sug.length ? ` · <a href="#" data-vs-a="dia" data-vs-id="${f}" style="color:var(--accent)">${abierta ? 'Ocultar' : 'Ver'}</a>` : ''}</div>`;
+    h += `<button class="vs-btn blk" data-vs-a="cliente" data-vs-id="${f}" style="min-height:40px;margin-top:6px">🔎 Buscar cliente y programar visita</button>`;
     if (abierta) {
       h += vs.map(v => `<div class="vs-fila"><div class="t"><b>${esc(v.nombre)}</b><div class="vs-dim">${esc(v.localidad || v.municipio || '')}${v.estado === 'hecha' ? ' · ✓ hecha' : ''}${v.obs ? ' · ' + esc(v.obs.slice(0, 40)) : ''}${(v.folios || []).length ? ' · ' + v.folios.length + ' folio' + (v.folios.length === 1 ? '' : 's') : ''}</div></div><button class="vs-btn" data-vs-a="mas" data-vs-id="${esc(v.id)}" aria-label="Más opciones">⋯</button></div>`).join('') +
         sug.map(x => `<div class="vs-fila sug"><div class="t"><b>${esc(x.p.nombre)}</b><div class="vs-dim">${esc(x.p.localidad || x.p.municipio || '')}${x.tipo === 'nunca' ? ' · sin visita previa' : x.atraso > 0 ? ' · vencida hace ' + x.atraso + ' d' : ''}</div></div><button class="vs-btn" data-vs-a="quitar-sug" data-vs-id="${esc(x.p.id)}" data-vs-x="${f}" aria-label="Quitar sugerida">✕</button></div>`).join('');
@@ -436,6 +485,8 @@ function accion(a, id, x) {
     case 'hoy-mover': return reprogramar(id, hoyIso()), refrescar();
     case 'conf-sug': return confirmarSugeridas(id);
     case 'quitar-sug': omitirSugerida(id, x); return refrescar();
+    case 'cliente': return abrirCliente(id);
+    case 'ir-zona': { const pl = planDe(id), z = pl && pl.dias[id] && pl.dias[id].zonas[Number(x)], u = z && ubicZona(z); if (u) { try { abrirParadaEnMapas({ lat: u.lat, lng: u.lng }, 'google'); } catch (e) {} } else toast('Esa población aún no tiene ubicación'); return; }
     case 'zonas': return abrirZonas(id);
     case 'zona-quita': { const d = planDe(id), z = d && d.dias[id]; if (z) ponerZonas(id, z.zonas.filter((_, k) => k !== Number(x))); return; }
     case 'hor': return abrirHorario(id);
@@ -508,16 +559,123 @@ function abrirZonas(fecha) {
 }
 function abrirPicker(id) {
   const v = V.get(id); if (!v) return; const o = overlay('alto'); let seq = 0, timer = null, ultima = [];
-  o.innerHTML = `<div class="vs-card"><div class="vs-h">Folio · ${esc(v.nombre)}<button data-x aria-label="Cerrar">✕</button></div><div class="vs-b"><input class="vs-in" id="vsBusca" placeholder="Folio, cliente o teléfono" value="${esc(soloDig(v.telefono).slice(-10))}" autocomplete="off"><div id="vsRes" class="vs-dim">Buscando…</div><button class="vs-btn" data-k="man">Escribir folio a mano</button></div></div>`;
+  o.innerHTML = `<div class="vs-card"><div class="vs-h">Folio · ${esc(v.nombre)}<button data-x aria-label="Cerrar">✕</button></div><div class="vs-b"><input class="vs-in" id="vsBusca" placeholder="Folio, cliente, número de cliente o teléfono" value="${esc((v.cli && v.cli.id) || soloDig(v.telefono).slice(-10))}" autocomplete="off"><div id="vsRes" class="vs-dim">Buscando…</div><button class="vs-btn" data-k="man">Escribir folio a mano</button></div></div>`;
   const pintar = (r, texto) => { ultima = r.lista || []; const box = o.querySelector('#vsRes'); if (!box) return;
     box.innerHTML = (r.offline ? '<div class="vs-dim" style="margin-bottom:8px">Sin conexión: solo cotizaciones ya consultadas en este aparato.</div>' : '') + (r.mensaje ? `<div class="vs-dim">${esc(r.mensaje)}</div>` : '') +
-      (ultima.length ? ultima.map((c, k) => `<div class="vs-res"><b>${esc(c.folio)}</b> · ${esc(c.cliente)} <span style="float:right;font-weight:700">${moneda(c.total)}</span><div class="vs-dim">${esc(c.estado)}${c.telefono ? ' · ' + esc(c.telefono) : ''}</div><button class="vs-btn pri" data-k="el" data-n="${k}" style="margin-top:6px">Agregar</button></div>`).join('') : '<div class="vs-dim">Sin resultados' + (texto ? ' para «' + esc(texto) + '»' : '') + '.</div>'); };
+      (ultima.length ? ultima.map((c, k) => `<div class="vs-res"><b>${esc(c.folio)}</b> · ${esc(c.cliente)} <span style="float:right;font-weight:700">${moneda(c.total)}</span><div class="vs-dim">${esc(c.estado)}${c.idCliente ? ' · ID ' + esc(c.idCliente) : ''}${c.telefono ? ' · ' + esc(c.telefono) : ''}</div><button class="vs-btn pri" data-k="el" data-n="${k}" style="margin-top:6px">Agregar</button></div>`).join('') : '<div class="vs-dim">Sin resultados' + (texto ? ' para «' + esc(texto) + '»' : '') + '.</div>'); };
   const buscar = async () => { const t = o.querySelector('#vsBusca').value, mi = ++seq; const r = await buscarCot(t); if (mi !== seq || !o.isConnected) return; pintar(r, t); };
   o.querySelector('#vsBusca').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(buscar, 450); });
   o.onclick = e => { const t = e.target.closest('button'); if (!t) { if (e.target === o) cierra(o); return; } if (t.hasAttribute('data-x')) return cierra(o);
     if (t.dataset.k === 'el') { const c = ultima[Number(t.dataset.n)]; cierra(o); if (c) agregarFolio(id, c); return; }
     if (t.dataset.k === 'man') { const f = (prompt('Folio de la cotización (ej. M00086):') || '').trim().toUpperCase(); cierra(o); if (f) agregarFolio(id, { folio: f, manual: true }); } };
   buscar();
+}
+
+// Puntos donde se necesita el mapa con calles: poblaciones del plan (esta semana y la siguiente, de hoy en adelante) y visitas pendientes de los próximos 14 días.
+function puntosDeDetalle() {
+  const h = hoyIso(), lun = lunesDe(h), pts = [], zs = new Set();
+  for (let i = 0; i < 14; i++) { const f = sumaDias(lun, i); if (f < h) continue; const pl = planDe(f), d = pl && pl.dias[f]; (d ? d.zonas || [] : []).forEach(z => zs.add(z)); }
+  zs.forEach(z => { P().filter(p => elegible(p) && coincideZona(p, [norm(z)])).forEach(p => pts.push({ lat: Number(p.lat), lng: Number(p.lng) })); const u = ubicZona(z); if (u) pts.push({ lat: u.lat, lng: u.lng }); });
+  activas().filter(v => v.estado === 'pendiente' && v.fecha >= h && v.fecha <= sumaDias(h, 14)).forEach(v => { const p = pPorId(v.pid) || v; if (isFinite(p.lat) && isFinite(p.lng)) pts.push({ lat: Number(p.lat), lng: Number(p.lng) }); });
+  return { puntos: pts, zonas: [...zs] };
+}
+
+/* ───────────── Cliente: buscar por nombre, número o teléfono y programar la visita ───────────── */
+const LS_CLI = () => 'gc_visitas_clientes_v1:' + usr();
+const leerCli = () => { try { return JSON.parse(localStorage.getItem(LS_CLI()) || '[]') || []; } catch (e) { return []; } };
+function recordarCli(l) { try { const m = {}; leerCli().concat(l).forEach(c => { if (c && (c.id || c.telefono)) m[(c.id || '') + '|' + (c.telefono || '')] = c; }); localStorage.setItem(LS_CLI(), JSON.stringify(Object.values(m).slice(-400))); } catch (e) {} }
+const ult10 = s => soloDig(s).slice(-10);
+function coincideCli(c, q) {
+  const t = String(q || '').trim(), qn = norm(t); if (!qn) return false;
+  if (/^\d+$/.test(t)) return String(c.id || '').toLowerCase().indexOf(t.toLowerCase()) === 0 || (t.length >= 4 && soloDig(c.telefono).indexOf(t) !== -1);
+  return qn.split(' ').every(w => norm(c.nombre).indexOf(w) !== -1);
+}
+async function apiPost(action, extra) {
+  const ctl = new AbortController(), corte = setTimeout(() => ctl.abort(), 20000);
+  try { const r = await fetch(LOGIN_API_URL, { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain' }, signal: ctl.signal, body: JSON.stringify(Object.assign({ action: action, correo: usuarioActual, token: tokenActual }, extra)) }); return await r.json(); }
+  finally { clearTimeout(corte); }
+}
+async function buscarClientes(q) {
+  const t = String(q || '').trim(), local = () => leerCli().filter(c => coincideCli(c, t)).slice(0, 15);
+  if (t.length < 2) return { lista: [] };
+  if (!navigator.onLine) return { offline: true, lista: local() };
+  try {
+    const rs = await apiPost('buscarMecanicoDirectorio', { consulta: t });
+    if (!rs || !rs.success) return { mensaje: (rs && rs.message) || 'No se pudo buscar.', lista: local() };
+    const lista = rs.coincidencias || []; recordarCli(lista); return { lista: lista };
+  } catch (e) { return { offline: true, lista: local() }; }
+}
+function prospectosDeCliente(cli) {   // el prospecto del mapa que corresponde al cliente: por teléfono; si no, por nombre
+  const t = ult10(cli.telefono), ps = P().filter(elegible), porTel = t.length >= 7 ? ps.filter(p => ult10(telDe(p)) === t) : [];
+  if (porTel.length) return porTel.slice(0, 5);
+  const pal = norm(cli.nombre).split(' ').filter(w => w.length > 2);
+  return pal.length ? ps.filter(p => { const n = norm(p.nombre); return pal.every(w => n.indexOf(w) !== -1); }).slice(0, 5) : [];
+}
+function buscarProspectosLocal(q) {
+  const qn = norm(q), qd = soloDig(q); if (qn.length < 2) return [];
+  return P().filter(p => elegible(p) && ((qd.length >= 4 && soloDig(telDe(p)).indexOf(qd) !== -1) || qn.split(' ').every(w => norm(p.nombre + ' ' + (p.localidad || '') + ' ' + (p.municipio || '')).indexOf(w) !== -1))).slice(0, 15);
+}
+function abrirCliente(fecha) {
+  const o = overlay('alto'); let seq = 0, timer = null, res = { lista: [] }, ps = [];
+  const fechaSel = fecha || hoyIso();
+  o.innerHTML = `<div class="vs-card"><div class="vs-h"><span id="vsCt">Buscar cliente</span><button data-x aria-label="Cerrar">✕</button></div><div class="vs-b" id="vsCb"></div></div>`;
+  const cb = o.querySelector('#vsCb');
+  const paso1 = () => {
+    o.querySelector('#vsCt').textContent = 'Buscar cliente';
+    cb.innerHTML = `<div class="vs-dim">Para programar la visita del ${esc(fechaLarga(fechaSel))}. Busca por nombre, número de cliente o teléfono.</div><input class="vs-in" id="vsCq" placeholder="Nombre, número de cliente o teléfono" autocomplete="off"><div id="vsCr" class="vs-dim"></div>`;
+    cb.querySelector('#vsCq').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(buscar, 350); });
+    setTimeout(() => { const i = cb.querySelector('#vsCq'); if (i) i.focus(); }, 30);
+  };
+  const pinta = q => {
+    const box = cb.querySelector('#vsCr'); if (!box) return;
+    box.innerHTML = (res.offline ? '<div style="margin-bottom:8px">Sin conexión: solo clientes que ya habías buscado en este aparato.</div>' : '') + (res.mensaje ? `<div style="margin-bottom:8px">${esc(res.mensaje)}</div>` : '') +
+      (res.lista.length ? '<div style="font-weight:700;margin:6px 0">Clientes</div>' + res.lista.map((c, k) => `<div class="vs-res"><b>${esc(c.nombre)}</b><div class="vs-dim">${c.id ? 'ID ' + esc(c.id) + ' · ' : ''}${esc(c.telefono || '')}</div><button class="vs-btn pri" data-k="cli" data-n="${k}" style="margin-top:6px">Elegir</button></div>`).join('') : '') +
+      (ps.length ? '<div style="font-weight:700;margin:10px 0 6px">Prospectos en el mapa</div>' + ps.map((p, k) => `<div class="vs-res"><b>${esc(p.nombre)}</b><div class="vs-dim">${esc(p.localidad || p.municipio || '')}${telDe(p) ? ' · ' + esc(telDe(p)) : ''}</div><button class="vs-btn" data-k="pro" data-n="${k}" style="margin-top:6px">Programar visita</button></div>`).join('') : '') +
+      (!res.lista.length && !ps.length && String(q || '').trim().length >= 2 ? '<div>Sin resultados para «' + esc(q) + '».</div>' : '');
+  };
+  const buscar = async () => {
+    const i = cb.querySelector('#vsCq'); if (!i) return; const q = i.value, mi = ++seq;
+    ps = buscarProspectosLocal(q); pinta(q);   // lo del mapa sale al instante, aun sin internet
+    const r = await buscarClientes(q); if (mi !== seq || !o.isConnected || !cb.querySelector('#vsCq')) return; res = r; pinta(q);
+  };
+  const paso2 = cli => {
+    o.querySelector('#vsCt').textContent = 'Cliente';
+    const cand = prospectosDeCliente(cli); let selPid = cand[0] ? String(cand[0].id) : null; const folSel = new Map(); let lista = [];
+    cb.innerHTML = `<button class="vs-btn" data-k="atras" style="margin-bottom:8px">‹ Otra búsqueda</button>
+      <div class="vs-res"><b>${esc(cli.nombre)}</b><div class="vs-dim">${cli.id ? 'ID ' + esc(cli.id) + ' · ' : ''}${esc(cli.telefono || '')}</div></div>
+      <div style="font-weight:700;margin:10px 0 6px">¿Dónde está? (prospecto del mapa)</div><div id="vsPros"></div>
+      <input class="vs-in" id="vsPq" placeholder="Buscar su ubicación por nombre o población" autocomplete="off"><div id="vsPl"></div>
+      <div style="font-weight:700;margin:10px 0 6px">Folios de este cliente (opcional)</div><div id="vsFol" class="vs-dim">Buscando…</div>
+      <label class="vs-dim" style="display:block;margin-top:10px">Fecha de la visita</label><input class="vs-in" id="vsFc" type="date" value="${esc(fechaSel)}"><button class="vs-btn pri" data-k="prog">Programar visita</button>`;
+    const pintaPros = (arr, caja) => { cb.querySelector(caja).innerHTML = arr.length ? arr.map(p => `<label class="vs-res" style="display:flex;gap:10px;align-items:center"><input type="radio" name="vsP" data-pid="${esc(p.id)}" ${String(p.id) === selPid ? 'checked' : ''}><span><b>${esc(p.nombre)}</b><div class="vs-dim">${esc(p.localidad || p.municipio || '')}${telDe(p) ? ' · ' + esc(telDe(p)) : ''}</div></span></label>`).join('') : ''; };
+    if (cand.length) pintaPros(cand, '#vsPros'); else cb.querySelector('#vsPros').innerHTML = '<div class="vs-dim">No encontré a este cliente entre tus prospectos. Búscalo abajo; si no está, agrégalo como prospecto desde el mapa (＋).</div>';
+    cb.querySelector('#vsPq').addEventListener('input', e => { const arr = buscarProspectosLocal(e.target.value); pintaPros(arr, '#vsPl'); });
+    const pintaFol = r => {
+      const caja = cb.querySelector('#vsFol'); if (!caja) return;
+      const t10 = ult10(cli.telefono), nn = norm(cli.nombre);
+      lista = (r.lista || []).filter(c => (cli.id && c.idCliente && String(c.idCliente) === String(cli.id)) || (t10.length >= 7 && ult10(c.telefono) === t10) || (nn && norm(c.cliente) === nn));
+      caja.innerHTML = (r.offline ? '<div style="margin-bottom:6px">Sin conexión: solo cotizaciones ya consultadas en este aparato.</div>' : '') + (lista.length ? lista.map((c, k) => `<label class="vs-res" style="display:flex;gap:10px;align-items:center"><input type="checkbox" data-f="${k}"><span><b>${esc(c.folio)}</b> · ${moneda(c.total)}<div class="vs-dim">${esc(c.estado)} · ${(c.items || []).length} producto${(c.items || []).length === 1 ? '' : 's'}</div></span></label>`).join('') : 'No hay cotizaciones de este cliente.');
+    };
+    buscarCot(cli.id || ult10(cli.telefono) || cli.nombre).then(pintaFol);
+    cb.onchange = e => { const t = e.target;
+      if (t.name === 'vsP') selPid = t.dataset.pid;
+      if (t.dataset.f != null) { const c = lista[Number(t.dataset.f)]; if (c) { t.checked ? folSel.set(c.folio, c) : folSel.delete(c.folio); } } };
+    cb.onclick = e => { const t = e.target.closest('button'); if (!t) return;
+      if (t.dataset.k === 'atras') return paso1o();
+      if (t.dataset.k === 'prog') {
+        const p = pPorId(selPid); if (!p) { toast('Elige el prospecto donde está el cliente'); return; }
+        const f = o.querySelector('#vsFc').value || fechaSel, fols = [...folSel.values()];
+        cierra(o); const v = programar(p, f, 'cliente'); v.cli = { id: cli.id || '', nombre: cli.nombre || '', tel: cli.telefono || '' }; guardarV(v); fols.forEach(c => agregarFolio(v.id, c));
+        toast('Visita programada: ' + cli.nombre + ' · ' + fechaLarga(f) + (fols.length ? ' · ' + fols.length + ' folio' + (fols.length === 1 ? '' : 's') : '')); refrescar();
+      } };
+  };
+  const paso1o = () => { cb.onchange = null; cb.onclick = clic1; paso1(); };
+  const clic1 = e => { const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.k === 'cli') { const c = res.lista[Number(t.dataset.n)]; if (c) paso2(c); return; }
+    if (t.dataset.k === 'pro') { const p = ps[Number(t.dataset.n)]; if (!p) return; cierra(o); programar(p, fechaSel, 'manual'); toast('Visita programada: ' + p.nombre + ' · ' + fechaLarga(fechaSel)); refrescar(); } };
+  o.onclick = e => { if (e.target === o) return cierra(o); const t = e.target.closest('button'); if (t && t.hasAttribute('data-x')) return cierra(o); };
+  cb.onclick = clic1;
+  paso1();
 }
 
 /* ───────────── Piezas para la hoja «Ruta» del mapa ───────────── */
@@ -550,6 +708,7 @@ function latido() {
   const u = usr(); if (u && u !== usuarioMigrado) { usuarioMigrado = u; migrar().then(refrescar); }
   empujar();
 }
+cargarLocalidades();
 asegurar().then(() => { metaGet('ultSync').then(t => { ultSync = t || 0; }); latido(); });
 setInterval(latido, 5000);
 try { window.addEventListener('online', () => { latido(); refrescar(); }); window.addEventListener('offline', () => refrescar()); } catch (e) {}
@@ -562,6 +721,7 @@ const API = {
   _t: { V: V, PL: PL, programar: programar, reprogramar: reprogramar, quitar: quitar, omitirSugerida: omitirSugerida, marcarHecha: marcarHecha, ciclo: ciclo, candidatosZona: candidatosZona, sugeridasDia: sugeridasDia, rankingZonas: rankingZonas,
     ponerZonas: ponerZonas, ponerHorario: ponerHorario, sugerirSemana: sugerirSemana, textoPlan: textoPlan, textoIcs: textoIcs, migrar: migrar, delDia: delDia, lunesDe: lunesDe, sumaDias: sumaDias, fechaLarga: fechaLarga, horaTxt: horaTxt, setObs: setObs, agregarFolio: agregarFolio, marcarFolio: marcarFolio, confirmarSugeridas: confirmarSugeridas, ordenar: ordenar, htmlHoy: htmlHoy, htmlSemana: htmlSemana, htmlEquipo: htmlEquipo }
 };
+API.puntosDeDetalle = puntosDeDetalle; API._t.ubicZona = ubicZona; API._t.htmlZonasIr = htmlZonasIr; API._t.recorridoTxt = recorridoTxt; API._t.abrirCliente = abrirCliente; API._t.cargarLocalidades = cargarLocalidades; API._t.buscarClientes = buscarClientes; API._t.prospectosDeCliente = prospectosDeCliente;
 try { window.Visitas = API; } catch (e) {}
 try { if (typeof module !== 'undefined' && module.exports) module.exports = API; } catch (e) {}
 })();

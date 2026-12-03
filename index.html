@@ -4376,7 +4376,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '3-dic · v124';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '3-dic · v125';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -6947,10 +6947,11 @@ function urlTile(z, x, y){ return `https://${['a','b','c'][(x + y) % 3]}.tile.op
 // «Mapa de mis prospectos»: guarda las calles alrededor de CADA prospecto (zooms 10 a 16) en vez de un
 // rectángulo. Es lo que realmente se necesita para trabajar sin señal en varias localidades.
 const MAPA_PROSPECTOS_KEY = 'gc_mapa_prospectos_v1';
-function recuadrosAlrededorDeProspectos(radios){
+// Recuadros alrededor de una lista de puntos {lat,lng}: radios = { zoom: vecindario }.
+function urlsAlrededorDePuntos(puntos, radios){
   const set = new Set();
-  prospectos.forEach(p => {
-    const lat = Number(p.lat), lng = Number(p.lng);
+  puntos.forEach(pt => {
+    const lat = Number(pt.lat), lng = Number(pt.lng);
     if(!isFinite(lat) || !isFinite(lng)) return;
     Object.keys(radios).forEach(zs => {
       const z = Number(zs), r = radios[zs], c = latLngATile(lat, lng, z), n = Math.pow(2, z);
@@ -6962,29 +6963,25 @@ function recuadrosAlrededorDeProspectos(radios){
   });
   return [...set];
 }
+// «Guardar mapa para trabajar sin internet»: (1) mapa GENERAL de todos tus prospectos (zooms 9-13, ligero) y
+// (2) CALLES (zooms 14-16) solo donde vas a trabajar: poblaciones de tu plan y visitas de los próximos 14 días.
+// Guardar calles de todos los prospectos pesaba ~80 MB y no cabía; así son ~15 MB.
 async function descargarMapaDeProspectos(){
   if(!('caches' in window)){ mostrarToast('Este navegador no permite guardar mapas sin conexión'); return; }
   if(!navigator.onLine){ mostrarToast('Necesitas internet ahora para guardar el mapa'); return; }
-  if(!prospectos.some(p => isFinite(Number(p.lat)) && isFinite(Number(p.lng)))){ mostrarToast('Aún no hay prospectos con ubicación'); return; }
-  // Del más detallado al menos: si son demasiados recuadros se va reduciendo el vecindario del zoom más fino.
-  const planes = [
-    { 16:1, 15:1, 14:1, 13:1, 12:0, 11:0, 10:0 },
-    { 16:0, 15:1, 14:1, 13:1, 12:0, 11:0, 10:0 },
-    { 16:0, 15:0, 14:1, 13:1, 12:0, 11:0, 10:0 },
-    { 16:0, 15:0, 14:0, 13:0, 12:0, 11:0, 10:0 }
-  ];
-  const TOPE = 6000;
-  let urls = [], plan = 0;
-  for(; plan < planes.length; plan++){
-    urls = recuadrosAlrededorDeProspectos(planes[plan]);
-    if(urls.length <= TOPE) break;
-  }
+  const conUbic = prospectos.filter(p => isFinite(Number(p.lat)) && isFinite(Number(p.lng)));
+  if(!conUbic.length){ mostrarToast('Aún no hay prospectos con ubicación'); return; }
+  let det = { puntos: [], zonas: [] };
+  try{ if(window.Visitas && Visitas.puntosDeDetalle) det = Visitas.puntosDeDetalle(); }catch(e){}
+  const urls = [...new Set(urlsAlrededorDePuntos(conUbic, { 13:0, 12:0, 11:0, 10:0, 9:0 }).concat(urlsAlrededorDePuntos(det.puntos, { 16:1, 15:1, 14:1 })))];
   const mb = ((urls.length * 15) / 1024).toFixed(0);
-  const detalle = plan === 0 ? 'calles hasta nivel manzana' : plan === 1 ? 'calles a nivel colonia' : 'solo carreteras y poblaciones (son muchos prospectos)';
-  if(!(await confirmarMaps({ titulo:'Guardar el mapa de mis prospectos', mensaje:`Se guardarán ${urls.length} recuadros (~${mb} MB) alrededor de todos tus prospectos: ${detalle}.\n\nHazlo con Wi‑Fi y deja la app abierta hasta que termine.`, confirmar:'Descargar' }))) return;
+  const calles = det.puntos.length
+    ? 'calles de ' + (det.zonas.length ? det.zonas.join(', ') : 'tus visitas programadas')
+    : 'SIN calles (no tienes poblaciones en tu plan: asígnalas en Rutas → Semana y vuelve a guardar)';
+  if(!(await confirmarMaps({ titulo:'Guardar el mapa para trabajar sin internet', mensaje:`Se guardarán ${urls.length} recuadros (~${mb} MB): mapa general de toda tu zona + ${calles}.\n\nHazlo con Wi‑Fi y deja la app abierta hasta que termine.`, confirmar:'Descargar' }))) return;
   mostrarToast('Descargando mapa… no cierres la app');
-  const r = await descargarListaDeTiles(urls, (h, t) => mostrarToast(`Descargando mapa… ${Math.round(h * 100 / t)}%`));
-  try{ localStorage.setItem(MAPA_PROSPECTOS_KEY, JSON.stringify({ fecha: new Date().toISOString(), total: r.total, ok: r.ok, plan })); }catch(e){}
+  const r = await descargarListaDeTiles(urls, (hh, t) => mostrarToast(`Descargando mapa… ${Math.round(hh * 100 / t)}%`));
+  try{ localStorage.setItem(MAPA_PROSPECTOS_KEY, JSON.stringify({ fecha: new Date().toISOString(), total: r.total, ok: r.ok, zonas: det.zonas })); }catch(e){}
   if(r.ok < r.total * 0.9) mostrarToast(`Solo se guardaron ${r.ok} de ${r.total} recuadros. Repite con mejor señal.`);
   else mostrarToast(`Listo: ${r.ok} recuadros guardados. Ya puedes salir sin internet.`);
   if(currentTab === 'zonas') renderZonas();
@@ -8088,9 +8085,9 @@ function renderZonas(){
       Guarda las calles del mapa de una zona para poder verlas sin señal más adelante. Los prospectos y sus datos ya funcionan sin señal siempre — esto es solo para que el fondo del mapa no se quede en blanco.
     </div>
     <div class="save-row" style="margin-bottom:6px;">
-      <button class="btn primary" id="btnMapaProspectos" style="flex:1">📥 Guardar mapa de mis prospectos</button>
+      <button class="btn primary" id="btnMapaProspectos" style="flex:1">📥 Guardar mapa para trabajar sin internet</button>
     </div>
-    <div style="font-size:12px; color:var(--text-dim); margin-bottom:14px;">${(() => { try{ const m = JSON.parse(localStorage.getItem(MAPA_PROSPECTOS_KEY) || 'null'); return m ? `Último guardado: ${formatearFechaZona(m.fecha)} · ${m.ok} de ${m.total} recuadros` : 'Aún no lo has guardado. Hazlo con Wi‑Fi antes de salir a campo.'; }catch(e){ return ''; } })()}</div>
+    <div style="font-size:12px; color:var(--text-dim); margin-bottom:14px;">${(() => { try{ const m = JSON.parse(localStorage.getItem(MAPA_PROSPECTOS_KEY) || 'null'); return m ? `Último guardado: ${formatearFechaZona(m.fecha)} · ${m.ok} de ${m.total} recuadros` : 'Aún no lo has guardado. Hazlo con Wi‑Fi antes de salir a campo: guarda las calles de las poblaciones de tu plan de la semana.'; }catch(e){ return ''; } })()}</div>
     <div class="save-row" style="margin-bottom:10px;">
       <button class="btn" id="btnDescargarVistaActual" style="flex:1">Descargar lo que veo ahora</button>
     </div>

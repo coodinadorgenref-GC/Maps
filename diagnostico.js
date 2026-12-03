@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 
-const CRITICOS = ['./', './index.html', './cotizador.js', './nota-venta.js', './visitas.js', './red-real.js', './manifest.json', './sw.js'];
+const CRITICOS = ['./', './index.html', './cotizador.js', './nota-venta.js', './visitas.js', './red-real.js', './manifest.json'];   // sw.js no va aquí: el navegador guarda el service worker por su cuenta, no en la caché de archivos
 const LIBRERIAS = [
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
   'https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js',
@@ -46,7 +46,7 @@ async function revisar() {
       add(faltanL.length ? MAL : OK, 'Librerías (mapa, Firebase, PDF)', faltanL.length ? 'Faltan: ' + faltanL.join(', ') + '. Sin ellas el mapa o el arranque fallan sin internet.' : 'Todas guardadas');
     }
     const tiles = claves.indexOf('rutas-gc-tiles-v1') >= 0 ? (await (await caches.open('rutas-gc-tiles-v1')).keys()).length : 0;
-    add(tiles > 200 ? OK : tiles > 0 ? AV : MAL, 'Mosaicos del mapa guardados', tiles + ' en este aparato' + (tiles > 200 ? '' : '. Descarga la zona en ☰ → Mapas descargados (con buena señal) para ver el mapa sin internet.'));
+    add(tiles > 200 ? OK : tiles > 0 ? AV : MAL, 'Mosaicos del mapa guardados', tiles + ' en este aparato' + (tiles > 200 ? '' : '. Con Wi‑Fi abre ☰ → Mapas descargados → «Guardar mapa para trabajar sin internet» para ver el mapa sin internet.'));
   } catch (e) { add(AV, 'Caché del navegador', 'No se pudo revisar: ' + (e && e.message)); }
 
   // 4) Espacio
