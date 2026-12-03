@@ -1124,7 +1124,10 @@ async function guardar() {
   const errs = validarCampos(); mostrarErrores(errs);
   if (errs.length) { errGeneral(errs.length === 1 ? errs[0][1] : 'Revisa los ' + errs.length + ' campos marcados.'); const f = $(errs[0][0]); if (f) f.focus(); return; }
   errGeneral('');
-  if (!navigator.onLine) { borradorAhora(); errGeneral('Sin señal: el folio lo asigna el servidor. Tu cotización quedó como borrador en este celular; guárdala cuando vuelva la conexión.'); return; }
+  if (!navigator.onLine) {
+    if (edicion) { borradorAhora(); errGeneral('Sin señal: para editar una cotización ya guardada se necesita conexión. Inténtalo cuando vuelva la señal.'); return; }
+    encolarCotizacionNueva(); return;
+  }
   const btn = $('cz-guardar'); guardando = true; btn.disabled = true; btn.innerHTML = IC.girar + ' Guardando…';
   try {
     const datos = {
@@ -1149,9 +1152,55 @@ async function guardar() {
     try { $('cz-whats').focus(); } catch (e) {}
     if (!$('cz-hist-overlay').hidden) cargarHistorial(1);
   } catch (e) {
-    if (!/sesi/i.test(e.message || '')) errGeneral('Error de conexión. La cotización no se guardó; intenta de nuevo.');
+    if (!/sesi/i.test(e.message || '')) { if (!edicion) encolarCotizacionNueva(); else errGeneral('Error de conexión. Los cambios no se guardaron; intenta de nuevo.'); }
   } finally { guardando = false; btn.disabled = false; btn.textContent = edicion ? 'Guardar cambios' : 'Guardar cotización'; }
 }
+
+/* ───────────── Cola sin señal: cotizaciones nuevas hechas sin conexión ─────────────
+   El folio lo asigna el servidor, así que sin señal la cotización no tiene folio todavía. Se guarda en el
+   celular con todo lo capturado y se envía SOLA en cuanto haya conexión (el servidor le pone su folio). */
+const colaKey = () => 'czPendientes:' + String(usuarioActual || '').toLowerCase();
+function colaLeer() { try { return JSON.parse(localStorage.getItem(colaKey()) || '[]') || []; } catch (e) { return []; } }
+function colaGuardar(l) { try { localStorage.setItem(colaKey(), JSON.stringify(l)); } catch (e) {} }
+function datosParaEnviar() {
+  return {
+    cliente: $('cz-cliente').value.trim(), telefono: $('cz-telefono').value, idCliente: idResuelto, moto: $('cz-moto').value.trim(), anio: $('cz-anio').value.trim(), vigencia: $('cz-vigencia').value || vigOmision(), descuentoPct: descActual(),
+    agencia: agenciaAuto(), seccion: seccionPrincipal(), origen: 'PISO', app: 'maps',
+    lineas: lineas.map(l => l.tipo === 'pedido'
+      ? { tipo: 'pedido', seccion: secDeLinea(l), cantidad: l.cantidad, numeroParte: l.numeroParte, descripcion: l.descripcion, precioAprox: l.precioAprox, linkML: String(l.linkML || '').trim(), costoML: Number(l.costoML) > 0 ? Number(l.costoML) : '' }
+      : (() => { const o = origenActual(l), cur = o.cur; return { tipo: 'catalogo', sku: l.sku, seccion: secDeLinea(l), cantidad: l.cantidad, descripcion: l.descripcion, disponibilidad: l.disponibilidad, precioAprox: l.precioAprox,
+          origen: cur ? cur.sucursal : '', traspaso: !!(cur && cur.propia && !cur.mia), eta: cur ? cur.eta : '' }; })())
+  };
+}
+function encolarCotizacionNueva() {
+  const datos = datosParaEnviar();
+  const cola = colaLeer();
+  cola.push({ id: 'p' + Date.now() + Math.random().toString(36).slice(2, 6), t: Date.now(), cliente: datos.cliente, items: datos.lineas.length, datos: datos });
+  colaGuardar(cola);
+  guardada = true; borrarBorrador();
+  toast('Cotización guardada en este celular (' + cola.length + ' pendiente' + (cola.length === 1 ? '' : 's') + '). Se enviará sola cuando haya internet y recibirá su folio.');
+  cerrar(true);
+}
+let colaEnviando = false;
+async function vaciarCola() {
+  if (colaEnviando || !navigator.onLine || !usuarioActual || !tokenActual) return;
+  let cola = colaLeer(); if (!cola.length) return;
+  colaEnviando = true;
+  const folios = []; let rechazadas = 0;
+  try {
+    for (const it of cola.slice()) {
+      let rs;
+      try { rs = await api('guardarCotizacion', { datos: it.datos }); } catch (e) { break; }   // sin red real: se reintenta luego
+      if (rs && rs.success) { folios.push(rs.folio || '(sin folio)'); colaGuardar(colaLeer().filter(x => x.id !== it.id)); }
+      else { rechazadas++; const l = colaLeer(); const x = l.find(q => q.id === it.id); if (x) { x.error = (rs && rs.message) || 'El servidor la rechazó'; colaGuardar(l); } }
+    }
+  } finally { colaEnviando = false; }
+  if (folios.length) toast('Se enviaron ' + folios.length + ' cotización(es) pendiente(s): ' + folios.join(', '));
+  if (rechazadas) toast(rechazadas + ' cotización(es) pendiente(s) no se pudieron enviar. Ábrelas y revísalas.');
+}
+window.addEventListener('online', () => setTimeout(vaciarCola, 2000));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(vaciarCola, 2000); });
+setInterval(() => { if (colaLeer().length) vaciarCola(); }, 45000);
 
 /* ───────────── WhatsApp ───────────── */
 function mensajeWhats(c) { const quien = String(c.vendedorNombre || nombreActual || '').trim(), rol = String(c.vendedorRol || '').trim(); return 'Hola buen día ' + c.cliente + ' soy ' + quien + (rol ? ' ' + rol : '') + ' lo contacto para compartirle su cotización'; }

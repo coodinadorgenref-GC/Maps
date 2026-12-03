@@ -4315,7 +4315,7 @@ const CapaOSMRespaldo = L.TileLayer.extend({
     img.alt = ''; img.setAttribute('role', 'presentation');
     img.style.cssText = 'width:100%;height:100%;display:block;';
     img.onload = function(){ done(null, cont); };
-    img.onerror = function(){ self._respaldoPadre(coords, cont, img, done); };
+    img.onerror = function(){ img.style.visibility = 'hidden'; self._respaldoPadre(coords, cont, img, done); };
     img.src = this._urlMosaico(coords.z, coords.x, coords.y);
     cont.appendChild(img);
     return cont;
@@ -4327,13 +4327,13 @@ const CapaOSMRespaldo = L.TileLayer.extend({
     try{
       const cache = await caches.open('rutas-gc-tiles-v1');
       const tam = this.getTileSize().x;
-      for(let dz = 1; dz <= 5 && coords.z - dz >= 0; dz++){
+      for(let dz = 1; dz <= 2 && coords.z - dz >= 0; dz++){
         const px = coords.x >> dz, py = coords.y >> dz, pz = coords.z - dz;
         const url = this._urlMosaico(pz, px, py);
         const hit = await cache.match(url);
         if(!hit) continue;
         const k = Math.pow(2, dz);
-        img.style.cssText = 'position:absolute;display:block;max-width:none;width:' + (tam * k) + 'px;height:' + (tam * k) + 'px;left:' + (-(coords.x - px * k) * tam) + 'px;top:' + (-(coords.y - py * k) * tam) + 'px;';
+        img.style.cssText = 'visibility:visible;position:absolute;display:block;max-width:none;width:' + (tam * k) + 'px;height:' + (tam * k) + 'px;left:' + (-(coords.x - px * k) * tam) + 'px;top:' + (-(coords.y - py * k) * tam) + 'px;';
         img.onload = function(){ done(null, cont); };
         img.onerror = function(){ done(null, cont); };
         img.src = url;
@@ -4373,7 +4373,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '2-dic · v121';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '3-dic · v122';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -6907,49 +6907,95 @@ function contarTiles(bounds, zooms){
 // miles de recuadros. Se van quitando los zooms más pesados (los más
 // cercanos) hasta quedar dentro de un tope razonable.
 function elegirZoomsParaArea(bounds){
-  const zoomBase = map.getZoom();
-  let candidatos = [...new Set([
-    Math.max(zoomBase - 3, 8), Math.max(zoomBase - 2, 9), Math.max(zoomBase - 1, 10), zoomBase, Math.min(zoomBase + 1, 17), Math.min(zoomBase + 2, 17)
-  ])].sort((a, b) => a - b);
-
-  while(candidatos.length > 1 && contarTiles(bounds, candidatos) > LIMITE_TILES_RECOMENDADO){
-    candidatos.pop();  // quita primero los zooms más cercanos (los más pesados)
+  // Antes los niveles dependían del zoom con el que se estaba viendo el mapa: mirando una zona amplia
+  // (zoom 9-11) solo se guardaban niveles lejanos y al acercar se veía pixelado, sin calles.
+  // Ahora se guarda del 8 hacia el detalle más fino que quepa en el tope de recuadros.
+  const sel = [];
+  for(let z = 8; z <= 17; z++){
+    if(contarTiles(bounds, [...sel, z]) > LIMITE_TILES_RECOMENDADO) break;
+    sel.push(z);
   }
-  return candidatos;
+  return sel.length ? sel : [8];
 }
 
-async function descargarTilesDeArea(bounds, zooms){
-  const subdominios = ['a', 'b', 'c'];
+// Descarga una lista de recuadros (6 a la vez, CORS, solo se guarda lo que respondió 200).
+async function descargarListaDeTiles(urls, alAvanzar){
   const cache = await caches.open(TILES_CACHE_NAME);
-  let total = 0, ok = 0;
-  const urls = [];
-  zooms.forEach(z => {
-    const nw = latLngATile(bounds.getNorth(), bounds.getWest(), z);
-    const se = latLngATile(bounds.getSouth(), bounds.getEast(), z);
-    for(let x = nw.x; x <= se.x; x++){
-      for(let y = nw.y; y <= se.y; y++){
-        const s = subdominios[(x + y) % subdominios.length];
-        urls.push(`https://${s}.tile.openstreetmap.org/${z}/${x}/${y}.png`);
-      }
-    }
-  });
-  total = urls.length;
-  mostrarToast('Descargando mapa de la zona… puede tardar según el tamaño del área');
-  // Antes: todo en paralelo y en modo "no-cors", que guardaba también las respuestas de error (OSM bloquea
-  // ráfagas) sin poder distinguirlas. Ahora: 6 a la vez, con CORS, y solo se guarda lo que respondió 200.
-  let i = 0;
+  let i = 0, ok = 0, hechos = 0;
   async function trabajador(){
     while(i < urls.length){
       const url = urls[i++];
       try{
-        if(await cache.match(url)){ ok++; continue; }
-        const r = await fetch(url, { mode: 'cors', cache: 'reload' });
-        if(r && r.ok){ await cache.put(url, r); ok++; }
+        if(await cache.match(url)){ ok++; }
+        else{
+          const r = await fetch(url, { mode: 'cors', cache: 'reload' });
+          if(r && r.ok){ await cache.put(url, r); ok++; }
+        }
       }catch(e){}
+      hechos++;
+      if(alAvanzar && hechos % 100 === 0) alAvanzar(hechos, urls.length);
     }
   }
   await Promise.all(Array.from({ length: 6 }, trabajador));
-  return { total, ok };
+  return { total: urls.length, ok };
+}
+function urlTile(z, x, y){ return `https://${['a','b','c'][(x + y) % 3]}.tile.openstreetmap.org/${z}/${x}/${y}.png`; }
+
+// «Mapa de mis prospectos»: guarda las calles alrededor de CADA prospecto (zooms 10 a 16) en vez de un
+// rectángulo. Es lo que realmente se necesita para trabajar sin señal en varias localidades.
+const MAPA_PROSPECTOS_KEY = 'gc_mapa_prospectos_v1';
+function recuadrosAlrededorDeProspectos(radios){
+  const set = new Set();
+  prospectos.forEach(p => {
+    const lat = Number(p.lat), lng = Number(p.lng);
+    if(!isFinite(lat) || !isFinite(lng)) return;
+    Object.keys(radios).forEach(zs => {
+      const z = Number(zs), r = radios[zs], c = latLngATile(lat, lng, z), n = Math.pow(2, z);
+      for(let dx = -r; dx <= r; dx++) for(let dy = -r; dy <= r; dy++){
+        const x = c.x + dx, y = c.y + dy;
+        if(x >= 0 && y >= 0 && x < n && y < n) set.add(urlTile(z, x, y));
+      }
+    });
+  });
+  return [...set];
+}
+async function descargarMapaDeProspectos(){
+  if(!('caches' in window)){ mostrarToast('Este navegador no permite guardar mapas sin conexión'); return; }
+  if(!navigator.onLine){ mostrarToast('Necesitas internet ahora para guardar el mapa'); return; }
+  if(!prospectos.some(p => isFinite(Number(p.lat)) && isFinite(Number(p.lng)))){ mostrarToast('Aún no hay prospectos con ubicación'); return; }
+  // Del más detallado al menos: si son demasiados recuadros se va reduciendo el vecindario del zoom más fino.
+  const planes = [
+    { 16:1, 15:1, 14:1, 13:1, 12:0, 11:0, 10:0 },
+    { 16:0, 15:1, 14:1, 13:1, 12:0, 11:0, 10:0 },
+    { 16:0, 15:0, 14:1, 13:1, 12:0, 11:0, 10:0 },
+    { 16:0, 15:0, 14:0, 13:0, 12:0, 11:0, 10:0 }
+  ];
+  const TOPE = 6000;
+  let urls = [], plan = 0;
+  for(; plan < planes.length; plan++){
+    urls = recuadrosAlrededorDeProspectos(planes[plan]);
+    if(urls.length <= TOPE) break;
+  }
+  const mb = ((urls.length * 15) / 1024).toFixed(0);
+  const detalle = plan === 0 ? 'calles hasta nivel manzana' : plan === 1 ? 'calles a nivel colonia' : 'solo carreteras y poblaciones (son muchos prospectos)';
+  if(!(await confirmarMaps({ titulo:'Guardar el mapa de mis prospectos', mensaje:`Se guardarán ${urls.length} recuadros (~${mb} MB) alrededor de todos tus prospectos: ${detalle}.\n\nHazlo con Wi‑Fi y deja la app abierta hasta que termine.`, confirmar:'Descargar' }))) return;
+  mostrarToast('Descargando mapa… no cierres la app');
+  const r = await descargarListaDeTiles(urls, (h, t) => mostrarToast(`Descargando mapa… ${Math.round(h * 100 / t)}%`));
+  try{ localStorage.setItem(MAPA_PROSPECTOS_KEY, JSON.stringify({ fecha: new Date().toISOString(), total: r.total, ok: r.ok, plan })); }catch(e){}
+  if(r.ok < r.total * 0.9) mostrarToast(`Solo se guardaron ${r.ok} de ${r.total} recuadros. Repite con mejor señal.`);
+  else mostrarToast(`Listo: ${r.ok} recuadros guardados. Ya puedes salir sin internet.`);
+  if(currentTab === 'zonas') renderZonas();
+}
+
+async function descargarTilesDeArea(bounds, zooms){
+  const urls = [];
+  zooms.forEach(z => {
+    const nw = latLngATile(bounds.getNorth(), bounds.getWest(), z);
+    const se = latLngATile(bounds.getSouth(), bounds.getEast(), z);
+    for(let x = nw.x; x <= se.x; x++) for(let y = nw.y; y <= se.y; y++) urls.push(urlTile(z, x, y));
+  });
+  mostrarToast('Descargando mapa de la zona… no cierres la app');
+  return descargarListaDeTiles(urls, (h, t) => mostrarToast(`Descargando mapa… ${Math.round(h * 100 / t)}%`));
 }
 
 function mostrarResultadoDescarga({ total, ok }){
@@ -8037,8 +8083,12 @@ function renderZonas(){
     <div style="font-size:12px; color:var(--text-dim); margin-bottom:14px;">
       Guarda las calles del mapa de una zona para poder verlas sin señal más adelante. Los prospectos y sus datos ya funcionan sin señal siempre — esto es solo para que el fondo del mapa no se quede en blanco.
     </div>
+    <div class="save-row" style="margin-bottom:6px;">
+      <button class="btn primary" id="btnMapaProspectos" style="flex:1">📥 Guardar mapa de mis prospectos</button>
+    </div>
+    <div style="font-size:12px; color:var(--text-dim); margin-bottom:14px;">${(() => { try{ const m = JSON.parse(localStorage.getItem(MAPA_PROSPECTOS_KEY) || 'null'); return m ? `Último guardado: ${formatearFechaZona(m.fecha)} · ${m.ok} de ${m.total} recuadros` : 'Aún no lo has guardado. Hazlo con Wi‑Fi antes de salir a campo.'; }catch(e){ return ''; } })()}</div>
     <div class="save-row" style="margin-bottom:10px;">
-      <button class="btn primary" id="btnDescargarVistaActual" style="flex:1">Descargar lo que veo ahora</button>
+      <button class="btn" id="btnDescargarVistaActual" style="flex:1">Descargar lo que veo ahora</button>
     </div>
     <div class="save-row" style="margin-bottom:18px;">
       <button class="btn" id="btnDibujarArea" style="flex:1">Dibujar un área más grande…</button>
@@ -8057,6 +8107,7 @@ function renderZonas(){
       `).join('')}
   `;
 
+  document.getElementById('btnMapaProspectos').addEventListener('click', () => { cerrarSheet(); descargarMapaDeProspectos(); });
   document.getElementById('btnDescargarVistaActual').addEventListener('click', () => {
     cerrarSheet();
     descargarZonaActual();
