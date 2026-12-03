@@ -1912,17 +1912,39 @@ let firebaseVentaRutaListo = false;
  *  anónima ante Firebase SOLO para que las reglas de seguridad de
  *  Firestore tengan un request.auth != null que verificar. El
  *  verdadero control de acceso sigue siendo tu login normal. */
+let _fbAuthEnCurso = false, _fbAuthIntentos = 0, _fbAuthTimer = null, _fbAuthError = '';
+function _fbMarcarListo(){
+  const eraListo = firebaseVentaRutaListo;
+  firebaseVentaRutaListo = true; _fbAuthError = ''; _fbAuthIntentos = 0;
+  if(eraListo) return;
+  try{ actualizarVisibilidadBotonVenta(); }catch(e){}
+  try{ if(!esAdmin) cargarInventarioPropio(); }catch(e){}
+  try{ _reportarUbicacionVivo(); }catch(e){} // primer reporte inmediato
+}
+/** Autentica de forma anónima ante Firebase (para que las reglas vean request.auth != null).
+ *  Se REINTENTA solo (espera creciente) y al volver la señal o regresar a la app: antes se intentaba una sola vez y,
+ *  si fallaba, las Rutas nunca sincronizaban entre aparatos. */
 function iniciarFirebaseVentaRuta(){
+  if(firebaseVentaRutaListo || _fbAuthEnCurso) return;
+  try{ if(appVentaRuta.auth().currentUser){ _fbMarcarListo(); return; } }catch(e){}  // sesión anónima ya guardada: sirve incluso sin señal
+  _fbAuthEnCurso = true;
+  let tope = setTimeout(function(){ _fbAuthEnCurso = false; _fbAuthError = 'timeout'; _fbProgramarReintento(); }, 15000);
   appVentaRuta.auth().signInAnonymously().then(function(){
-    firebaseVentaRutaListo = true;
-    actualizarVisibilidadBotonVenta();
-    if(!esAdmin) cargarInventarioPropio();
-    _reportarUbicacionVivo(); // primer reporte inmediato
+    clearTimeout(tope); _fbAuthEnCurso = false; _fbMarcarListo();
   }).catch(function(err){
+    clearTimeout(tope); _fbAuthEnCurso = false; _fbAuthError = (err && (err.code || err.message)) || 'error';
     console.warn("No se pudo autenticar anónimamente...", err);
-    mostrarToast('Firebase: no se pudo autenticar (' + (err.code || err.message) + ')');
+    if(_fbAuthIntentos === 0) mostrarToast('Firebase: no se pudo autenticar (' + _fbAuthError + '). Se reintenta solo.');
+    _fbProgramarReintento();
   });
 }
+function _fbProgramarReintento(){
+  _fbAuthIntentos++; clearTimeout(_fbAuthTimer);
+  _fbAuthTimer = setTimeout(iniciarFirebaseVentaRuta, Math.min(60000, 3000 * Math.pow(2, Math.min(_fbAuthIntentos, 5))));
+}
+function reintentarFirebaseVentaRutaYa(){ clearTimeout(_fbAuthTimer); _fbAuthIntentos = 0; iniciarFirebaseVentaRuta(); }
+window.addEventListener('online', reintentarFirebaseVentaRutaYa);
+document.addEventListener('visibilitychange', function(){ if(!document.hidden) reintentarFirebaseVentaRutaYa(); });
     
 /** Muestra el botón de "Nueva venta" solo si el usuario puede vender.
  *  Usa esVendedor si tu Código.gs ya lo regresa en el login (columna
@@ -4376,7 +4398,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '3-dic · v125';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '3-dic · v126';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){

@@ -332,6 +332,7 @@ function estadoSyncTexto() {
   if (errSync === 'permission-denied') return '⚠️ No se puede sincronizar: faltan permisos en Firestore para visitas_ruta y planes_ruta. Todo se guarda en este aparato.';
   if (!navigator.onLine) return 'Sin conexión: todo se guarda en este aparato' + (n ? ' (' + n + ' por enviar)' : '') + ' y se envía solo al volver la señal.';
   if (errSync) return '⚠️ No se pudo sincronizar ahora' + (n ? ' (' + n + ' por enviar)' : '') + '. Se reintenta solo.';
+  if (!fbListo()) return 'Conectando con el servidor…' + (n ? ' (' + n + ' por enviar)' : '') + ' Se reintenta solo.';
   return n ? 'Enviando ' + n + ' cambio' + (n === 1 ? '' : 's') + '…' : 'Todo sincronizado.';
 }
 
@@ -408,7 +409,7 @@ function pintar() {
   if (!raiz) return;
   const adm = soyAdmin(), tabs = [['hoy', 'Hoy'], ['semana', 'Semana']].concat(adm ? [['equipo', 'Equipo']] : []);
   raiz.innerHTML = `<div class="vs-seg">${tabs.map(t => `<button class="${vista === t[0] ? 'on' : ''}" data-vs-a="vista" data-vs-id="${t[0]}">${t[1]}</button>`).join('')}</div>` +
-    (vista === 'hoy' ? htmlHoy() : vista === 'semana' ? htmlSemana() : htmlEquipo()) + `<div class="vs-dim" style="margin-top:12px">${esc(estadoSyncTexto())}</div>`;
+    (vista === 'hoy' ? htmlHoy() : vista === 'semana' ? htmlSemana() : htmlEquipo()) + `<div class="vs-dim" style="margin-top:12px">${esc(estadoSyncTexto())}</div><button class="vs-btn blk" data-vs-a="sync-ahora" style="margin:6px 0 0">⟳ Sincronizar ahora</button>`;
   enlazar(raiz);
 }
 const lugarDe = v => (v.localidad || v.municipio || '') + (v.telefono ? (v.localidad || v.municipio ? ' · ' : '') + v.telefono : '');
@@ -690,7 +691,7 @@ function htmlParada(p) {
   return `${v.obs ? `<div class="vs-obs">${esc(v.obs)}</div>` : ''}${htmlFolios(v)}<div class="vs-acc"><button class="pri" data-vs-a="hecha" data-vs-id="${esc(v.id)}">${v.estado === 'hecha' ? '✓ Visitada (deshacer)' : 'Visita hecha'}</button><button data-vs-a="mas" data-vs-id="${esc(v.id)}" aria-label="Más opciones">⋯</button></div>`;
 }
 const _acc = accion;
-function accionExtra(a, id, x) { if (a === 'abrir-rutas') { try { cambiarTab('agenda', 'mapa'); } catch (e) {} return; } return _acc(a, id, x); }
+function accionExtra(a, id, x) { if (a === 'sync-ahora') { API.sincronizarAhora(); try { toast('Sincronizando…'); } catch (e) {} return; } if (a === 'abrir-rutas') { try { cambiarTab('agenda', 'mapa'); } catch (e) {} return; } return _acc(a, id, x); }
 function registrarRuta(paradas) {   // la ruta calculada en el mapa queda como visitas de HOY
   const f = hoyIso(); (paradas || []).forEach((p, i) => programar(p, f, 'manual', i)); refrescar();
 }
@@ -704,6 +705,7 @@ function siguientePendiente() {
 let usuarioMigrado = '';
 function latido() {
   if (!cargado) return;
+  if (!fbListo()) { try { iniciarFirebaseVentaRuta(); } catch (e) {} }
   iniciarSync();
   const u = usr(); if (u && u !== usuarioMigrado) { usuarioMigrado = u; migrar().then(refrescar); }
   empujar();
@@ -717,6 +719,7 @@ const API = {
   render: render, htmlBarra: htmlBarra, htmlParada: htmlParada, registrarRuta: registrarRuta, quitarPorProspecto: quitarPorProspecto, siguientePendiente: siguientePendiente,
   enlazar: root => { if (!root) return; root.querySelectorAll('[data-vs-a]').forEach(b => { if (b._vs) return; b._vs = 1; b.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); accionExtra(b.dataset.vsA, b.dataset.vsId, b.dataset.vsX); }); }); },
   resumen: () => ({ visitas: V.size, planes: PL.size, pendientesEnvio: pendientesEnvio(), ultSync: ultSync, errorAlmacen: errorAlmacen, errSync: errSync, cargado: cargado }),
+  sincronizarAhora: () => { try { reintentarFirebaseVentaRutaYa(); } catch (e) {} subKey = ''; latido(); refrescar(); },
   asegurar: asegurar,
   _t: { V: V, PL: PL, programar: programar, reprogramar: reprogramar, quitar: quitar, omitirSugerida: omitirSugerida, marcarHecha: marcarHecha, ciclo: ciclo, candidatosZona: candidatosZona, sugeridasDia: sugeridasDia, rankingZonas: rankingZonas,
     ponerZonas: ponerZonas, ponerHorario: ponerHorario, sugerirSemana: sugerirSemana, textoPlan: textoPlan, textoIcs: textoIcs, migrar: migrar, delDia: delDia, lunesDe: lunesDe, sumaDias: sumaDias, fechaLarga: fechaLarga, horaTxt: horaTxt, setObs: setObs, agregarFolio: agregarFolio, marcarFolio: marcarFolio, confirmarSugeridas: confirmarSugeridas, ordenar: ordenar, htmlHoy: htmlHoy, htmlSemana: htmlSemana, htmlEquipo: htmlEquipo }
