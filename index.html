@@ -1902,7 +1902,7 @@ const appVentaRuta = firebase.initializeApp(firebaseConfig, "venta-ruta");
 const dbVentaRuta = appVentaRuta.firestore();
 /* v131 — Firestore por «long polling»: el canal normal (WebChannel/streaming) no conecta en algunas redes/aparatos y toda escritura
    o lectura al servidor falla con «unavailable» aunque la sesión anónima sí funcione. Long polling usa peticiones HTTP normales. */
-try{ dbVentaRuta.settings({ experimentalForceLongPolling: true, useFetchStreams: false, merge: true }); }catch(e){ console.warn('[GC] settings Firestore:', e); }
+try{ dbVentaRuta.settings({ experimentalForceLongPolling: true, experimentalAutoDetectLongPolling: false, useFetchStreams: false, merge: true }); }catch(e){ console.warn('[GC] settings Firestore:', e); }
 
 /* v128 — Persistencia de UNA sola pestaña (sin synchronizeTabs). El modo multi-pestaña coordina las pestañas con localStorage;
    si localStorage se llena (esta app guarda muchas cachés ahí) el SDK truena con "INTERNAL ASSERTION FAILED: Unexpected state"
@@ -4455,7 +4455,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '3-dic · v131';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '3-dic · v132';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
