@@ -313,7 +313,7 @@ function iniciarSync() {
   } catch (e) { errSync = 'error'; }
 }
 function sincronizarLuego() { clearTimeout(timerSync); timerSync = setTimeout(empujar, 1500); }
-let ultErrMsg = '';
+let ultErrMsg = '', diagFs = '';
 const limpiarDoc = o => { try { return JSON.parse(JSON.stringify(o)); } catch (e) { return Object.assign({}, o); } }; // Firestore rechaza campos undefined
 async function empujar(forzar) {
   if ((empujando && !forzar) || !cargado || !navigator.onLine || !fb() || !fbListo()) return null;
@@ -333,6 +333,17 @@ async function empujar(forzar) {
       ...pp.map(p => enviar('planes_ruta', p.id.replace(/[\/\s]/g, '_'), p, 'planes'))
     ]);
     const fallos = res.filter(r => r.status === 'rejected');
+    if (forzar || !fallos.length) diagFs = '';
+    if (fallos.length && forzar) {  // v130: al pulsar «Sincronizar ahora» y fallar, se averigua POR QUÉ (sin usar la consola)
+      const partes = [];
+      try { partes.push('sesión:' + (appVentaRuta.auth().currentUser ? 'ok' : 'NO')); } catch (x) { partes.push('sesión:?'); }
+      try { await conTope(fetch('https://firestore.googleapis.com/', { mode: 'no-cors', cache: 'no-store' }), 6000); partes.push('Google:alcanzable'); }
+      catch (x) { partes.push('Google:BLOQUEADO/sin respuesta'); }
+      try { await conTope(fb().collection('visitas_ruta').limit(1).get({ source: 'server' }), 8000); partes.push('lectura:ok'); }
+      catch (x) { partes.push('lectura:' + ((x && x.code) || 'error')); }
+      try { if (navigator.connection) partes.push('red:' + (navigator.connection.effectiveType || '?')); } catch (x) {}
+      diagFs = partes.join(' · ');
+    }
     if (fallos.length) {
       const e = fallos[0].reason; errSync = (e && e.code) || 'error'; ultErrMsg = String((e && e.message) || '').slice(0, 90);
       try { console.warn('[Rutas] no se enviaron ' + fallos.length + ' de ' + res.length, fallos.slice(0, 3).map(f => f.reason)); } catch (x) {}
@@ -347,7 +358,7 @@ function estadoSyncTexto() {
   if (errSync === 'permission-denied') return '⚠️ No se puede sincronizar: faltan permisos en Firestore para visitas_ruta y planes_ruta. Todo se guarda en este aparato.';
   if (window._fsRoto) return '⚠️ El motor de Firestore se trabó en este aparato' + (n ? ' (' + n + ' por enviar, a salvo en este aparato)' : '') + '. Pulsa «Sincronizar ahora» para repararlo.';
   if (!navigator.onLine) return 'Sin conexión: todo se guarda en este aparato' + (n ? ' (' + n + ' por enviar)' : '') + ' y se envía solo al volver la señal.';
-  if (errSync) return '⚠️ No se pudo sincronizar ahora' + (n ? ' (' + n + ' por enviar)' : '') + ' [' + errSync + (ultErrMsg ? ': ' + ultErrMsg : '') + ']. Se reintenta solo.';
+  if (errSync) return '⚠️ No se pudo sincronizar ahora' + (n ? ' (' + n + ' por enviar)' : '') + ' [' + errSync + (ultErrMsg ? ': ' + ultErrMsg : '') + ']' + (diagFs ? ' Diagnóstico: ' + diagFs + '.' : '') + ' Se reintenta solo.';
   if (!fbListo()) return 'Conectando con el servidor…' + (n ? ' (' + n + ' por enviar)' : '') + ' Se reintenta solo.';
   return n ? 'Enviando ' + n + ' cambio' + (n === 1 ? '' : 's') + '…' : 'Todo sincronizado.';
 }
