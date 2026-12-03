@@ -1364,6 +1364,7 @@ html[data-theme="claro"] .text-dim, html[data-theme="claro"] .drawer-sub{ color:
 <script src="nota-venta.js"></script>
 <script src="logos-marcas.js"></script>
 <script src="cotizador.js"></script>
+<script src="rutas-entrega.js"></script>
 <script src="promos-imagen.js"></script>
 <script src="spotify.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>  
@@ -4373,7 +4374,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '3-dic · v122';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '3-dic · v123';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -8492,9 +8493,21 @@ function calcularYMostrarRuta(){
   obtenerUbicacionReciente(120000, construir, () => construir(null));
 }
 
+// Abre en el mapa una ruta de entregas guardada (la usa rutas-entrega.js). Conserva el orden con que se guardó.
+function cargarRutaDeEntregas(paradas, entregaId){
+  rutaCalculada = { origen: null, paradas: paradas.slice(), entregaId };
+  dibujarLineaRuta();
+  try{ salirModoRutaEnMapa(); }catch(e){}
+  cambiarTab('ruta', 'mapa');
+  obtenerUbicacionReciente(120000, (o) => {
+    if(rutaCalculada && rutaCalculada.entregaId === entregaId){ rutaCalculada.origen = o; dibujarLineaRuta(); if(currentTab === 'ruta') renderRuta(); }
+  }, () => {});
+}
+
 function renderRuta(){
   if(!rutaCalculada || rutaCalculada.paradas.length === 0){
-    sheetBody.innerHTML = `<div class="empty">Toca el icono de "cómo llegar" junto al buscador (o ☰ → Planear ruta nueva), marca los prospectos a visitar hoy tocándolos, y presiona "Calcular ruta" en la barra de arriba.</div>`;
+    sheetBody.innerHTML = (window.RutasEntrega ? RutasEntrega.htmlBarra() : '') + `<div class="empty">Toca el icono de "cómo llegar" junto al buscador (o ☰ → Planear ruta nueva), marca los prospectos a visitar hoy tocándolos, y presiona "Calcular ruta" en la barra de arriba.</div>`;
+    if(window.RutasEntrega) RutasEntrega.enlazar(sheetBody);
     return;
   }
   const { origen, paradas } = rutaCalculada;
@@ -8510,6 +8523,7 @@ function renderRuta(){
         <div class="info">
           <div class="name">${escapeHtml(p.nombre)}</div>
           <div class="meta">${i === 0 && !origen ? 'Punto de partida' : d.toFixed(1) + ' km desde la parada anterior'}${p.municipio ? ' · ' + escapeHtml(p.municipio) : ''}</div>
+          ${window.RutasEntrega ? RutasEntrega.htmlParada(p) : ''}
         </div>
         <div class="fila-acciones">
           <button class="ir-parada" data-id="${p.id}" title="Ir a esta parada (una sola parada: funciona sin internet con el mapa descargado)">🧭</button>
@@ -8529,6 +8543,7 @@ function renderRuta(){
       <div style="font-size:12px; color:var(--text-dim);">Ruta optimizada${origen ? ' desde tu ubicación actual' : ''} para evitar vueltas y cruces cuando hay negocios muy juntos. ✕ la quita solo de esta ruta; 🗑 la elimina definitivamente.${rutaCalculada.distanciaRealKm == null ? ' La distancia es aproximada (línea recta); si hay señal, se ajusta sola a la ruta real por calles.' : ''}</div>
     </div>
     <div id="climaRutaBox" style="font-size:12px; color:var(--text-dim); background:var(--surface-2); border-radius:10px; padding:8px 10px; margin-bottom:12px;">Consultando clima de la ruta…</div>
+    ${window.RutasEntrega ? RutasEntrega.htmlBarra() : ''}
     ${filas}
     <div class="save-row" style="margin-top:14px;">
       <button class="btn primary" id="btnSiguienteParada" style="flex:2">➡️ Siguiente parada · Google Maps</button>
@@ -8561,6 +8576,7 @@ function renderRuta(){
   });
 
   actualizarClimaRuta(paradas[paradas.length - 1]);
+  if(window.RutasEntrega) RutasEntrega.enlazar(sheetBody);
 
   document.getElementById('btnAbrirGoogleMaps').addEventListener('click', abrirEnGoogleMaps);
   document.getElementById('btnSiguienteParada').addEventListener('click', () => abrirParadaEnMapas(paradaSiguienteDeRuta(), 'google'));
@@ -8598,6 +8614,7 @@ function quitarParadaDeRuta(id){
 // Primera parada de la ruta que aún no tiene visita registrada HOY (si todas están hechas, la última).
 function paradaSiguienteDeRuta(){
   if(!rutaCalculada || !rutaCalculada.paradas.length) return null;
+  if(rutaCalculada.entregaId && window.RutasEntrega){ const sp = RutasEntrega.siguientePendiente(); if(sp) return sp; }   // ruta de entregas: la primera con folios por entregar
   const hoy = inicioDelDia(Date.now());
   const pend = rutaCalculada.paradas.find(par => {
     const p = prospectos.find(x => x.id === par.id) || par;

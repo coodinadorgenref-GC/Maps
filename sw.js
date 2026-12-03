@@ -3,7 +3,7 @@
 // para que la herramienta funcione sin señal una vez usada al menos una vez
 // en la zona donde se necesita.
 
-const CACHE_SHELL = 'rutas-gc-shell-v122';
+const CACHE_SHELL = 'rutas-gc-shell-v123';
 const CACHE_TILES = 'rutas-gc-tiles-v1';
 
 const SHELL_ASSETS = [
@@ -20,6 +20,7 @@ const SHELL_ASSETS = [
   './leaflet-rotate.js',
   './logos-marcas.js',
   './cotizador.js',
+  './rutas-entrega.js',
   './promos-imagen.js',
   './spotify.js',
   './fronteras.json',
