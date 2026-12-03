@@ -330,6 +330,7 @@ const pendientesEnvio = () => { const u = usr(); return [...V.values()].filter(v
 function estadoSyncTexto() {
   const n = pendientesEnvio();
   if (errSync === 'permission-denied') return '⚠️ No se puede sincronizar: faltan permisos en Firestore para visitas_ruta y planes_ruta. Todo se guarda en este aparato.';
+  if (window._fsRoto) return '⚠️ El motor de Firestore se trabó en este aparato' + (n ? ' (' + n + ' por enviar, a salvo en este aparato)' : '') + '. Pulsa «Sincronizar ahora» para repararlo.';
   if (!navigator.onLine) return 'Sin conexión: todo se guarda en este aparato' + (n ? ' (' + n + ' por enviar)' : '') + ' y se envía solo al volver la señal.';
   if (errSync) return '⚠️ No se pudo sincronizar ahora' + (n ? ' (' + n + ' por enviar)' : '') + '. Se reintenta solo.';
   if (!fbListo()) return 'Conectando con el servidor…' + (n ? ' (' + n + ' por enviar)' : '') + ' Se reintenta solo.';
@@ -719,7 +720,7 @@ const API = {
   render: render, htmlBarra: htmlBarra, htmlParada: htmlParada, registrarRuta: registrarRuta, quitarPorProspecto: quitarPorProspecto, siguientePendiente: siguientePendiente,
   enlazar: root => { if (!root) return; root.querySelectorAll('[data-vs-a]').forEach(b => { if (b._vs) return; b._vs = 1; b.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); accionExtra(b.dataset.vsA, b.dataset.vsId, b.dataset.vsX); }); }); },
   resumen: () => ({ visitas: V.size, planes: PL.size, pendientesEnvio: pendientesEnvio(), ultSync: ultSync, errorAlmacen: errorAlmacen, errSync: errSync, cargado: cargado }),
-  sincronizarAhora: () => { try { reintentarFirebaseVentaRutaYa(); } catch (e) {} subKey = ''; latido(); refrescar(); },
+  sincronizarAhora: () => { if (window._fsRoto && typeof repararCacheFirestore === 'function') { try { toast('Reparando conexión…'); } catch (e) {} repararCacheFirestore(true); return; } try { reintentarFirebaseVentaRutaYa(); } catch (e) {} subKey = ''; latido(); refrescar(); },
   asegurar: asegurar,
   _t: { V: V, PL: PL, programar: programar, reprogramar: reprogramar, quitar: quitar, omitirSugerida: omitirSugerida, marcarHecha: marcarHecha, ciclo: ciclo, candidatosZona: candidatosZona, sugeridasDia: sugeridasDia, rankingZonas: rankingZonas,
     ponerZonas: ponerZonas, ponerHorario: ponerHorario, sugerirSemana: sugerirSemana, textoPlan: textoPlan, textoIcs: textoIcs, migrar: migrar, delDia: delDia, lunesDe: lunesDe, sumaDias: sumaDias, fechaLarga: fechaLarga, horaTxt: horaTxt, setObs: setObs, agregarFolio: agregarFolio, marcarFolio: marcarFolio, confirmarSugeridas: confirmarSugeridas, ordenar: ordenar, htmlHoy: htmlHoy, htmlSemana: htmlSemana, htmlEquipo: htmlEquipo }

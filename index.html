@@ -1905,6 +1905,43 @@ dbVentaRuta.enablePersistence({ synchronizeTabs: true }).catch(err => {
     console.warn("Persistencia offline no disponible:", err.code);
 });
 let firebaseVentaRutaListo = false;
+
+/* v127 — Auto-reparación de Firestore: "FIRESTORE (x) INTERNAL ASSERTION FAILED: Unexpected state" deja trabado el cliente
+   de ese navegador (todo envío falla hasta recargar). Al detectarlo se borra SOLO la caché local de Firestore (bases "firestore/…")
+   y se recarga. NO toca gc_visitas ni gc_maps_cache, así que los cambios pendientes de Rutas no se pierden.
+   Automático como máximo una vez cada 10 min (evita ciclos); el botón "Sincronizar ahora" la fuerza. */
+window._fsRoto = false;
+const _FS_REP_KEY = 'gc_fs_reparado_ts';
+async function repararCacheFirestore(forzar){
+  try{
+    const ult = +localStorage.getItem(_FS_REP_KEY) || 0;
+    if(!forzar && Date.now() - ult < 600000) return false;
+    localStorage.setItem(_FS_REP_KEY, String(Date.now()));
+  }catch(e){}
+  try{ await Promise.race([dbVentaRuta.terminate(), new Promise(r => setTimeout(r, 3000))]); }catch(e){}
+  const nombres = new Set(['firestore/venta-ruta/' + firebaseConfig.projectId + '/main']);
+  try{
+    if(indexedDB.databases){
+      (await indexedDB.databases()).forEach(d => { if(d && d.name && d.name.indexOf('firestore/') === 0) nombres.add(d.name); });
+    }
+  }catch(e){}
+  const borrar = n => new Promise(res => {
+    try{ const r = indexedDB.deleteDatabase(n); r.onsuccess = r.onerror = r.onblocked = () => res(); }
+    catch(e){ res(); }
+  });
+  await Promise.race([Promise.all([...nombres].map(borrar)), new Promise(r => setTimeout(r, 4000))]);
+  location.reload();
+  return true;
+}
+function _fsDetectado(msg){
+  const m = String(msg || '');
+  if(!(/FIRESTORE/i.test(m) && /INTERNAL ASSERTION FAILED/i.test(m))) return;
+  window._fsRoto = true;
+  repararCacheFirestore(false);
+}
+window.addEventListener('error', e => _fsDetectado(e && (e.message || (e.error && e.error.message))));
+window.addEventListener('unhandledrejection', e => _fsDetectado(e && e.reason && (e.reason.message || e.reason)));
+(function(){ const ce = console.error; console.error = function(){ try{ _fsDetectado(Array.prototype.join.call(arguments, ' ')); }catch(e){} return ce.apply(console, arguments); }; })();
  
 /** Llamar justo después de que el login de Código.gs sea exitoso
  *  (tanto en manejarInicioDeSesionMaps como en
@@ -4398,7 +4435,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '3-dic · v126';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '3-dic · v127';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
