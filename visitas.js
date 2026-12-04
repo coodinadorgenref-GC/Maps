@@ -315,16 +315,30 @@ function iniciarSync() {
 function sincronizarLuego() { clearTimeout(timerSync); timerSync = setTimeout(empujar, 1500); }
 let ultErrMsg = '', diagFs = '';
 const limpiarDoc = o => { try { return JSON.parse(JSON.stringify(o)); } catch (e) { return Object.assign({}, o); } }; // Firestore rechaza campos undefined
-async function diagnosticar() {   // v133: corre al instante al pulsar «Sincronizar ahora», en paralelo con el envío
-  diagFs = 'probando conexión (≈20 s)…'; try { refrescar(); } catch (x) {}
+async function diagnosticar() {   // v135: diagnóstico por pasos; cada paso se ve al terminar y la prueba REST dice el motivo real de Google
   const partes = [];
-  try { partes.push('sesión:' + (appVentaRuta.auth().currentUser ? 'ok' : 'NO')); } catch (x) { partes.push('sesión:?'); }
+  const mostrar = extra => { diagFs = partes.join(' · ') + (extra ? (partes.length ? ' · ' : '') + extra : ''); try { refrescar(); } catch (x) {} };
+  mostrar('probando…');
+  const u = (() => { try { return appVentaRuta.auth().currentUser; } catch (x) { return null; } })();
+  partes.push('sesión:' + (u ? 'ok' : 'NO'));
+  mostrar('probando Google…');
   try { await conTope(fetch('https://firestore.googleapis.com/', { mode: 'no-cors', cache: 'no-store' }), 6000); partes.push('Google:alcanzable'); }
-  catch (x) { partes.push('Google:BLOQUEADO/sin respuesta'); }
-  try { await conTope(fb().collection('visitas_ruta').limit(1).get({ source: 'server' }), 8000); partes.push('lectura:ok'); }
-  catch (x) { partes.push('lectura:' + ((x && x.code) || (x && x.message) || 'error')); }
+  catch (x) { partes.push('Google:SIN RESPUESTA'); }
+  mostrar('probando REST…');
+  try {
+    const tk = u ? await conTope(u.getIdToken(), 6000) : '';
+    const url = 'https://firestore.googleapis.com/v1/projects/' + firebaseConfig.projectId + '/databases/(default)/documents/visitas_ruta?pageSize=1&key=' + encodeURIComponent(firebaseConfig.apiKey);
+    const r = await conTope(fetch(url, { headers: tk ? { Authorization: 'Bearer ' + tk } : {} }), 9000);
+    let msg = '';
+    if (!r.ok) { try { const j = await r.json(); msg = j && j.error ? ((j.error.status || '') + ' ' + (j.error.message || '')).trim().slice(0, 140) : ''; } catch (x) {} }
+    partes.push('REST:' + r.status + (msg ? ' ' + msg : ''));
+  } catch (x) { partes.push('REST:' + ((x && (x.code || x.message)) || 'error')); }
+  mostrar('probando SDK…');
+  try { await conTope(fb().collection('visitas_ruta').limit(1).get({ source: 'server' }), 8000); partes.push('SDK:ok'); }
+  catch (x) { partes.push('SDK:' + ((x && (x.code || x.message)) || 'error')); }
   try { if (navigator.connection) partes.push('red:' + (navigator.connection.effectiveType || '?')); } catch (x) {}
   diagFs = partes.join(' · ');
+  try { console.log('[Diag]', diagFs); } catch (x) {}
   try { refrescar(); } catch (x) {}
   try { toast('Diagnóstico: ' + diagFs); } catch (x) {}
 }
