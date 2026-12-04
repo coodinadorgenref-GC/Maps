@@ -315,6 +315,19 @@ function iniciarSync() {
 function sincronizarLuego() { clearTimeout(timerSync); timerSync = setTimeout(empujar, 1500); }
 let ultErrMsg = '', diagFs = '';
 const limpiarDoc = o => { try { return JSON.parse(JSON.stringify(o)); } catch (e) { return Object.assign({}, o); } }; // Firestore rechaza campos undefined
+async function diagnosticar() {   // v133: corre al instante al pulsar «Sincronizar ahora», en paralelo con el envío
+  diagFs = 'probando conexión (≈20 s)…'; try { refrescar(); } catch (x) {}
+  const partes = [];
+  try { partes.push('sesión:' + (appVentaRuta.auth().currentUser ? 'ok' : 'NO')); } catch (x) { partes.push('sesión:?'); }
+  try { await conTope(fetch('https://firestore.googleapis.com/', { mode: 'no-cors', cache: 'no-store' }), 6000); partes.push('Google:alcanzable'); }
+  catch (x) { partes.push('Google:BLOQUEADO/sin respuesta'); }
+  try { await conTope(fb().collection('visitas_ruta').limit(1).get({ source: 'server' }), 8000); partes.push('lectura:ok'); }
+  catch (x) { partes.push('lectura:' + ((x && x.code) || (x && x.message) || 'error')); }
+  try { if (navigator.connection) partes.push('red:' + (navigator.connection.effectiveType || '?')); } catch (x) {}
+  diagFs = partes.join(' · ');
+  try { refrescar(); } catch (x) {}
+  try { toast('Diagnóstico: ' + diagFs); } catch (x) {}
+}
 async function empujar(forzar) {
   if ((empujando && !forzar) || !cargado || !navigator.onLine || !fb() || !fbListo()) return null;
   const u = usr(); if (!u) return null;
@@ -333,17 +346,7 @@ async function empujar(forzar) {
       ...pp.map(p => enviar('planes_ruta', p.id.replace(/[\/\s]/g, '_'), p, 'planes'))
     ]);
     const fallos = res.filter(r => r.status === 'rejected');
-    if (forzar || !fallos.length) diagFs = '';
-    if (fallos.length && forzar) {  // v130: al pulsar «Sincronizar ahora» y fallar, se averigua POR QUÉ (sin usar la consola)
-      const partes = [];
-      try { partes.push('sesión:' + (appVentaRuta.auth().currentUser ? 'ok' : 'NO')); } catch (x) { partes.push('sesión:?'); }
-      try { await conTope(fetch('https://firestore.googleapis.com/', { mode: 'no-cors', cache: 'no-store' }), 6000); partes.push('Google:alcanzable'); }
-      catch (x) { partes.push('Google:BLOQUEADO/sin respuesta'); }
-      try { await conTope(fb().collection('visitas_ruta').limit(1).get({ source: 'server' }), 8000); partes.push('lectura:ok'); }
-      catch (x) { partes.push('lectura:' + ((x && x.code) || 'error')); }
-      try { if (navigator.connection) partes.push('red:' + (navigator.connection.effectiveType || '?')); } catch (x) {}
-      diagFs = partes.join(' · ');
-    }
+    if (!fallos.length) diagFs = '';
     if (fallos.length) {
       const e = fallos[0].reason; errSync = (e && e.code) || 'error'; ultErrMsg = String((e && e.message) || '').slice(0, 90);
       try { console.warn('[Rutas] no se enviaron ' + fallos.length + ' de ' + res.length, fallos.slice(0, 3).map(f => f.reason)); } catch (x) {}
@@ -359,6 +362,7 @@ function estadoSyncTexto() {
   if (window._fsRoto) return '⚠️ El motor de Firestore se trabó en este aparato' + (n ? ' (' + n + ' por enviar, a salvo en este aparato)' : '') + '. Pulsa «Sincronizar ahora» para repararlo.';
   if (!navigator.onLine) return 'Sin conexión: todo se guarda en este aparato' + (n ? ' (' + n + ' por enviar)' : '') + ' y se envía solo al volver la señal.';
   if (errSync) return '⚠️ No se pudo sincronizar ahora' + (n ? ' (' + n + ' por enviar)' : '') + ' [' + errSync + (ultErrMsg ? ': ' + ultErrMsg : '') + ']' + (diagFs ? ' Diagnóstico: ' + diagFs + '.' : '') + ' Se reintenta solo.';
+  if (diagFs && !errSync) return 'Sincronizando… Diagnóstico: ' + diagFs;
   if (!fbListo()) return 'Conectando con el servidor…' + (n ? ' (' + n + ' por enviar)' : '') + ' Se reintenta solo.';
   return n ? 'Enviando ' + n + ' cambio' + (n === 1 ? '' : 's') + '…' : 'Todo sincronizado.';
 }
@@ -746,7 +750,7 @@ const API = {
   render: render, htmlBarra: htmlBarra, htmlParada: htmlParada, registrarRuta: registrarRuta, quitarPorProspecto: quitarPorProspecto, siguientePendiente: siguientePendiente,
   enlazar: root => { if (!root) return; root.querySelectorAll('[data-vs-a]').forEach(b => { if (b._vs) return; b._vs = 1; b.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); accionExtra(b.dataset.vsA, b.dataset.vsId, b.dataset.vsX); }); }); },
   resumen: () => ({ visitas: V.size, planes: PL.size, pendientesEnvio: pendientesEnvio(), ultSync: ultSync, errorAlmacen: errorAlmacen, errSync: errSync, cargado: cargado }),
-  sincronizarAhora: () => { if (window._fsRoto && typeof repararCacheFirestore === 'function') { try { toast('Reparando conexión…'); } catch (e) {} repararCacheFirestore(true); return; } try { reintentarFirebaseVentaRutaYa(); } catch (e) {} subKey = ''; iniciarSync(); refrescar(); return empujar(true).then(r => { try { toast(!r ? 'Nada pendiente por enviar' : r.ok === r.total ? 'Enviado ✔ (' + r.ok + ')' : 'No se pudo enviar (' + (r.total - r.ok) + ' de ' + r.total + '): ' + r.err); } catch (e) {} return r; }); },
+  sincronizarAhora: () => { if (window._fsRoto && typeof repararCacheFirestore === 'function') { try { toast('Reparando conexión…'); } catch (e) {} repararCacheFirestore(true); return; } try { reintentarFirebaseVentaRutaYa(); } catch (e) {} subKey = ''; iniciarSync(); refrescar(); diagnosticar(); return empujar(true).then(r => { try { toast(!r ? 'Nada pendiente por enviar' : r.ok === r.total ? 'Enviado ✔ (' + r.ok + ')' : 'No se pudo enviar (' + (r.total - r.ok) + ' de ' + r.total + '): ' + r.err); } catch (e) {} return r; }); },
   asegurar: asegurar,
   _t: { V: V, PL: PL, programar: programar, reprogramar: reprogramar, quitar: quitar, omitirSugerida: omitirSugerida, marcarHecha: marcarHecha, ciclo: ciclo, candidatosZona: candidatosZona, sugeridasDia: sugeridasDia, rankingZonas: rankingZonas,
     ponerZonas: ponerZonas, ponerHorario: ponerHorario, sugerirSemana: sugerirSemana, textoPlan: textoPlan, textoIcs: textoIcs, migrar: migrar, delDia: delDia, lunesDe: lunesDe, sumaDias: sumaDias, fechaLarga: fechaLarga, horaTxt: horaTxt, setObs: setObs, agregarFolio: agregarFolio, marcarFolio: marcarFolio, confirmarSugeridas: confirmarSugeridas, ordenar: ordenar, htmlHoy: htmlHoy, htmlSemana: htmlSemana, htmlEquipo: htmlEquipo }
