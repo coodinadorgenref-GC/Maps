@@ -405,6 +405,26 @@ html[data-theme="claro"] .cz-promo{color:#6b7400}
 .cz-acciones{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .cz-acciones button{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);color:var(--text);font:600 13px/1 inherit;cursor:pointer}
 .cz-acciones button.cz-prim{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+/* Estado de la cotización: mismo bloque en «guardada», vista previa y edición. La actual va marcada con ícono, borde y negrita (no solo con color). */
+.cz-est{margin:14px 0 4px;text-align:left}
+.cz-est-t{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 0 8px;font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--text-dim)}
+.cz-est-h{font-weight:500;letter-spacing:0;text-transform:none;font-size:12px}
+.cz-est-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cz-est-chip{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 6px;border-radius:10px;border:1px solid var(--line);font:600 13px/1.1 inherit;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s}
+.cz-est-chip:not([aria-pressed="true"]){background:var(--surface-2);color:var(--text-dim)}
+.cz-est-chip:not([aria-pressed="true"]):hover{border-color:var(--text-dim);color:var(--text)}
+.cz-est-chip[aria-pressed="true"]{border:2px solid currentColor;font-weight:800;cursor:default}
+.cz-est-chip.cz-e-Borrador{background:var(--surface-2);color:var(--text)}
+@media(prefers-reduced-motion:reduce){.cz-est-chip{transition:none}}
+/* Acciones: una principal, secundarias en 2 columnas y las de cierre más discretas (misma rejilla en «guardada» y en la vista previa). */
+.cz-acc2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
+.cz-acc2 button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 10px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2);color:var(--text);font:600 14px/1.2 inherit;text-align:center;cursor:pointer}
+.cz-acc2 button[hidden]{display:none}
+.cz-acc2 .cz-prim{grid-column:1/-1;background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:800;font-size:15px}
+.cz-acc2 .cz-ancho{grid-column:1/-1}
+.cz-acc2 .cz-suave{min-height:44px;background:transparent;color:var(--text-dim);font-size:13px}
+.cz-acc2 .cz-suave:hover{color:var(--text);border-color:var(--text-dim)}
+.cz-acc2 hr{grid-column:1/-1;border:0;border-top:1px solid var(--line);margin:4px 0 0}
 .cz-giro{animation:czgiro 1s linear infinite}@keyframes czgiro{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.cz-giro{animation:none}.cz-modos button{transition:none}}
 .cz-modos-venta{margin:0}
@@ -539,12 +559,17 @@ const HTML = `
     <div class="cz-ayuda" id="cz-listo-titulo">Cotización guardada</div>
     <div class="cz-folio" id="cz-folio"></div>
     <p id="cz-listo-detalle"></p><p class="cz-aviso" id="cz-listo-aviso"></p>
-    <button type="button" class="cz-btn" id="cz-vista">${IC.ojo} Vista previa de la hoja</button>
-    <button type="button" class="cz-btn cz-sec2" id="cz-whats">Enviar WhatsApp</button>
-    <button type="button" class="cz-btn cz-sec2" id="cz-a-nota">Pasar a nota de venta</button>
-    <button type="button" class="cz-btn cz-sec2" id="cz-otra">Nueva cotización</button>
-    <button type="button" class="cz-btn cz-sec2" id="cz-historial">Ver mis cotizaciones</button>
-    <button type="button" class="cz-btn cz-sec2" id="cz-cerrar-listo">Cerrar</button>
+    <div id="cz-listo-estado"></div>
+    <div class="cz-acc2">
+      <button type="button" class="cz-prim" id="cz-vista">${IC.ojo} Vista previa de la hoja</button>
+      <button type="button" id="cz-whats">Enviar WhatsApp</button>
+      <button type="button" id="cz-pdf">Compartir PDF</button>
+      <button type="button" class="cz-ancho" id="cz-a-nota">Pasar a nota de venta</button>
+      <hr>
+      <button type="button" class="cz-suave" id="cz-otra">Nueva cotización</button>
+      <button type="button" class="cz-suave" id="cz-historial">Ver mis cotizaciones</button>
+      <button type="button" class="cz-suave cz-ancho" id="cz-cerrar-listo">Cerrar</button>
+    </div>
   </div>
  </div>
 </div>
@@ -559,15 +584,14 @@ const CV_HTML = `
   <p class="cz-ayuda" id="cv-sub" style="margin:0 0 10px"></p>
   <iframe id="cv-marco" class="cz-cv-marco" title="Vista previa de la cotización"></iframe>
   <p class="cz-ayuda" style="text-align:center"><a id="cv-aparte" href="#" target="_blank" rel="noopener" style="color:inherit">¿No se ve bien? Ábrela aparte</a></p>
+  <div id="cv-estado-caja"></div>
   <p class="cz-ayuda" id="cv-seg" role="status" aria-live="polite"></p>
   <div id="cv-pedidos"></div>
-  <div class="cz-acciones">
+  <div class="cz-acc2">
     <button type="button" class="cz-prim" id="cv-wa">Reenviar por WhatsApp</button>
-    <a id="cv-descargar" href="#" download="Cotización.pdf" role="button">${IC.bajar} Descargar</a>
     <button type="button" id="cv-pdf">Compartir PDF</button>
     <button type="button" id="cv-editar">Editar</button>
-    <button type="button" id="cv-estado">Cambiar estado</button>
-    <button type="button" id="cv-nota">Pasar a nota de venta</button>
+    <button type="button" class="cz-ancho" id="cv-nota">Pasar a nota de venta</button>
   </div>
  </div>
 </div>`;
@@ -1147,7 +1171,8 @@ async function guardar() {
       vendedorNombre: (ed && ed.base.vendedorNombre) || nombreActual || '', total: rs.total, subtotal: rs.subtotal, iva: rs.iva, items: (rs.items || []).map(it => { if (it.seccion) return it; const l = lineas.find(q => q.tipo === 'catalogo' && skuN(q.sku) === skuN(it.sku)); return l ? Object.assign({}, it, { seccion: secDeLinea(l) }) : it; }) });
     descGuardar(ultima.folio, datos.descuentoPct); $('cz-form').hidden = true; $('cz-listo').hidden = false; $('cz-folio').textContent = ultima.folio;
     $('cz-borrador').hidden = true; $('cz-respaldo').hidden = true;   // esos avisos son del formulario: no se mezclan con la pantalla de «guardada»
-    $('cz-listo-detalle').textContent = rs.items.length + (rs.items.length === 1 ? ' producto' : ' productos') + ' · Total ' + moneda(ultima.total) + ' · Estado: ' + ultima.estado + ' · Vigente hasta el ' + fechaLarga(ultima.vigencia);
+    $('cz-listo-detalle').textContent = rs.items.length + (rs.items.length === 1 ? ' producto' : ' productos') + ' · Total ' + moneda(ultima.total) + ' · Vigente hasta el ' + fechaLarga(ultima.vigencia);
+    pintarEstadoListo();
     $('cz-listo-aviso').textContent = rs.sinPrecio ? rs.sinPrecio + ' sin precio: revisa antes de enviarla al cliente.' : '';
     try { $('cz-whats').focus(); } catch (e) {}
     if (!$('cz-hist-overlay').hidden) cargarHistorial(1);
@@ -1202,12 +1227,23 @@ window.addEventListener('online', () => setTimeout(vaciarCola, 2000));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(vaciarCola, 2000); });
 setInterval(() => { if (colaLeer().length) vaciarCola(); }, 45000);
 
+/* ───────────── Estado de la cotización (bloque común) ───────────── */
+/** Los 6 estados a la vista con el actual marcado; tocar otro abre el panel de cambio con ese estado ya elegido (conserva el motivo de rechazo y el pedido a Vento). */
+function estadoBloqueHtml(c) {
+  const act = String((c && c.estado) || 'Borrador');
+  return '<div class="cz-est" role="group" aria-label="Estado de la cotización"><div class="cz-est-t"><span>Estado</span><span class="cz-est-h">Toca otro para cambiarlo</span></div><div class="cz-est-chips">'
+    + ESTADOS.map(e => { const on = e === act; return '<button type="button" class="cz-est-chip' + (on ? ' cz-e-' + esc(e) : '') + '" data-est="' + esc(e) + '" aria-pressed="' + on + '">' + (on ? IC.ok : '') + esc(e) + '</button>'; }).join('')
+    + '</div></div>';
+}
+function pintarEstadoEn(id, c) { const el = $(id); if (el) el.innerHTML = c ? estadoBloqueHtml(c) : ''; }
+function pintarEstadoListo() { pintarEstadoEn('cz-listo-estado', ultima); }
+
 /* ───────────── WhatsApp ───────────── */
 function mensajeWhats(c) { const quien = String(c.vendedorNombre || nombreActual || '').trim(), rol = String(c.vendedorRol || '').trim(); return 'Hola buen día ' + c.cliente + ' soy ' + quien + (rol ? ' ' + rol : '') + ' lo contacto para compartirle su cotización'; }
 function abrirWhats(c) { let tel = soloDigitos(c.telefono); if (tel.length === 10) tel = '52' + tel; window.open('https://wa.me/' + tel + '?text=' + encodeURIComponent(mensajeWhats(c)), '_blank', 'noopener'); }
 async function marcarEnviada(c) {
   if (c.estado !== 'Borrador') return;
-  try { const rs = await api('cambiarEstadoCotizacion', { folio: c.folio, estado: 'Enviada' }); if (!rs.success) throw new Error(rs.message || 'No se pudo cambiar el estado.'); c.estado = 'Enviada'; if (ultima && ultima.folio === c.folio) { ultima.estado = 'Enviada'; const d = $('cz-listo-detalle'); if (d) d.textContent = d.textContent.replace('Estado: Borrador', 'Estado: Enviada'); } }
+  try { const rs = await api('cambiarEstadoCotizacion', { folio: c.folio, estado: 'Enviada' }); if (!rs.success) throw new Error(rs.message || 'No se pudo cambiar el estado.'); c.estado = 'Enviada'; if (ultima && ultima.folio === c.folio) { ultima.estado = 'Enviada'; pintarEstadoListo(); } }
   catch (e) { toast((e && e.message) || 'No se pudo marcar como enviada; cámbiala desde el historial.'); }
 }
 async function enviarWhats(c, boton) {
@@ -1590,7 +1626,7 @@ function bloquePedidoVentoHtml(c) {
     + '<select id="cz-pv-suc" aria-describedby="cz-pv-suc-err"><option value="">La de mi cuenta</option>' + SUCURSALES_VENTO.map(x => '<option>' + x + '</option>').join('') + '</select>'
     + '<p class="cz-err" id="cz-pv-suc-err" hidden></p></div></div>';
 }
-function cambiarEstadoPanel(c, alCambiar) {
+function cambiarEstadoPanel(c, alCambiar, sugerido) {
   const pendiente = lineasVento(c).length > 0 && !(c.seguimiento || {}).pedidoVento;   // Pedido con líneas de Vento por enviar: pide anticipo y sucursal
   $('cz-panel-cont').innerHTML = '<h2 id="cz-panel-titulo">Estado de ' + esc(c.folio) + '</h2><p class="cz-ayuda">Ahora: ' + esc(c.estado) + '</p>'
     + '<div class="cz-campo"><label for="cz-est-sel">Nuevo estado</label><select id="cz-est-sel">' + ESTADOS.map(e => '<option' + (e === c.estado ? ' selected' : '') + '>' + e + '</option>').join('') + '</select></div>'
@@ -1620,7 +1656,7 @@ function cambiarEstadoPanel(c, alCambiar) {
     }
     ok.textContent = etiqueta();
   };
-  sel.onchange = alElegir; alElegir();
+  sel.onchange = alElegir; if (sugerido && ESTADOS.indexOf(sugerido) !== -1) sel.value = sugerido; alElegir();
   if (pendiente) {
     ant.addEventListener('input', () => { if (ant.getAttribute('aria-invalid') === 'true' && !leerAnticipo().error) marcar(ant, $('cz-pv-ant-err'), ''); });
     ant.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } });
@@ -1759,11 +1795,13 @@ function textoSeguimiento(c) {
 function cvPintar() {
   const c = cvCot; if (!c) return;
   const vig = vigIso(c.vigencia), tot = (c.total === '' || c.total == null) ? '' : moneda(c.total);
-  $('cv-sub').textContent = [c.cliente, tot, c.estado, vig ? (vencida(c) ? 'Venció el ' : 'Vigente hasta el ') + fechaLarga(vig) : ''].filter(Boolean).join(' · ');
+  $('cv-sub').textContent = [c.cliente, tot, vig ? (vencida(c) ? 'Venció el ' : 'Vigente hasta el ') + fechaLarga(vig) : ''].filter(Boolean).join(' · ');
   $('cv-seg').textContent = textoSeguimiento(c);
   $('cv-pedidos').innerHTML = bloquePedidosHtml(c);
   $('cv-editar').hidden = !(!motivoNoEditable(c) && puedeCotizarEn(seccionDeAgencia(c.agencia)));
   $('cv-nota').hidden = c.estado === 'Rechazado';
+  $('cv-pdf').classList.toggle('cz-ancho', $('cv-editar').hidden);   // sin «Editar», «Compartir PDF» ocupa todo el ancho
+  pintarEstadoEn('cv-estado-caja', c);
 }
 /** origen: 'hist' (historial) o 'nueva' (recién guardada). repintar: se llama cuando cambia algo de la cotización (estado, envío). */
 async function cvAbrir(cot, origen, repintar) {
@@ -1775,7 +1813,6 @@ async function cvAbrir(cot, origen, repintar) {
     $('cv-titulo').textContent = 'Cotización ' + cot.folio;
     const m = $('cv-marco'); try { m.contentWindow.location.replace(cvUrl); } catch (e) { m.src = cvUrl; }
     $('cv-aparte').href = cvUrl;
-    const dl = $('cv-descargar'); dl.href = cvUrl; dl.download = _cotNombrePdf(cot);   // sale como «Cotización C00006.pdf»
     cvPintar();
     $('cv-overlay').hidden = false; document.body.style.overflow = 'hidden';
     try { $('cv-cerrar').focus(); } catch (e) {}
@@ -1829,7 +1866,10 @@ function enlazar() {
   $('cv-wa').addEventListener('click', e => { if (cvCot) enviarWhats(cvCot, e.currentTarget).then(cvAlCambiar); });
   $('cv-pdf').addEventListener('click', e => hojaCotizacionPdf(cvCot, e.currentTarget));
   $('cv-editar').addEventListener('click', () => { const c = cvCot; cvCerrar(); editar(c); });
-  $('cv-estado').addEventListener('click', () => { if (cvCot) cambiarEstadoPanel(cvCot, cvAlCambiar); });
+  const alTocarEstado = (id, obtener, alCambiar) => $(id).addEventListener('click', e => { const b = e.target.closest('[data-est]'), c = obtener(); if (b && c && b.dataset.est !== c.estado) cambiarEstadoPanel(c, alCambiar, b.dataset.est); });
+  alTocarEstado('cv-estado-caja', () => cvCot, cvAlCambiar);
+  alTocarEstado('cz-listo-estado', () => ultima, () => { pintarEstadoListo(); if (!$('cz-hist-overlay').hidden) cargarHistorial(histPag); });
+  $('cz-pdf').addEventListener('click', e => hojaCotizacionPdf(ultima, e.currentTarget));
   $('cv-nota').addEventListener('click', () => { const c = cvCot; cvCerrar(); convertirEnNota(c); });
   $('cz-a-nota').addEventListener('click', () => convertirEnNota(ultima));
   $('cz-historial').addEventListener('click', () => { cerrar(true); if (typeof window.abrirHistorialMaps === 'function') window.abrirHistorialMaps('cotizaciones'); else abrirHistorial(); });
