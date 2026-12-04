@@ -532,7 +532,7 @@ function accion(a, id, x) {
 }
 function enlazar(root) {
   if (!root) return;
-  root.querySelectorAll('[data-vs-a]').forEach(b => { if (b._vs) return; b._vs = 1; b.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); accion(b.dataset.vsA, b.dataset.vsId, b.dataset.vsX); }); });
+  root.querySelectorAll('[data-vs-a]').forEach(b => { if (b._vs) return; b._vs = 1; b.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); accionExtra(b.dataset.vsA, b.dataset.vsId, b.dataset.vsX); }); });
   const s = root.querySelector('#vsEquipoSel'); if (s && !s._vs) { s._vs = 1; s.addEventListener('change', () => { equipoSel = s.value; pintar(); }); }
 }
 function verRutaEnMapa() {
