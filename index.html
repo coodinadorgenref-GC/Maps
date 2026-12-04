@@ -780,6 +780,29 @@
   .save-row{ display:flex; gap:8px; margin-top:6px; }
   .save-row.fija{ position:sticky; bottom:0; z-index:3; background:var(--surface); padding:10px 0 14px; }
 
+  /* v143: pantalla de ruta (resumen + un solo boton principal para Google Maps) */
+  .rt-sum{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:10px; }
+  .rt-stat{ background:var(--surface-2); border:1px solid var(--line); border-radius:12px; padding:10px 8px; text-align:center; }
+  .rt-stat b{ display:block; font-size:20px; line-height:1.1; }
+  .rt-stat span{ font-size:12px; color:var(--text-dim); }
+  .rt-clima{ font-size:12px; color:var(--text-dim); background:var(--surface-2); border-radius:10px; padding:8px 10px; margin-bottom:12px; }
+  .rt-ayuda{ margin:10px 0 0; font-size:12px; color:var(--text-dim); }
+  .rt-ayuda summary{ cursor:pointer; min-height:36px; display:flex; align-items:center; font-weight:600; }
+  .rt-ayuda p{ margin:4px 0 8px; line-height:1.45; }
+  .rt-dock{ position:sticky; bottom:0; z-index:5; margin-top:14px; padding:16px 0 10px; background:linear-gradient(to top,var(--surface) 74%,transparent); }
+  .rt-go{ display:flex; align-items:center; justify-content:center; gap:12px; width:100%; min-height:58px; border-radius:14px; text-align:left; flex:none; }
+  .rt-go .t{ display:flex; flex-direction:column; line-height:1.2; }
+  .rt-go .t b{ font-size:15px; }
+  .rt-go .t small{ font-size:12px; font-weight:500; opacity:.8; }
+  .rt-dock.off .rt-go{ opacity:.55; }
+  .rt-aviso{ font-size:12px; color:var(--ochre); margin:8px 2px 0; }
+  .rt-alt{ display:flex; gap:8px; margin-top:8px; }
+  .rt-alt .btn{ display:flex; align-items:center; justify-content:center; gap:6px; min-height:46px; font-size:13px; }
+  .rt-alt .btn:first-child{ flex:2; }
+  .rt-cancel{ display:block; margin:6px auto 0; background:none; border:0; color:var(--danger); font-size:13px; font-weight:600; min-height:44px; padding:0 14px; }
+  .rt-go:focus-visible,.rt-alt .btn:focus-visible,.rt-cancel:focus-visible{ outline:2px solid var(--ring); outline-offset:2px; }
+  .fila-acciones button svg{ display:block; }
+
   .chip-row{ display:flex; gap:6px; overflow-x:auto; padding-bottom:10px; margin-bottom:6px; }
   .chip{
     white-space:nowrap; font-size:12px; padding:6px 11px; border-radius:20px;
@@ -4465,7 +4488,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '4-dic · v142';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '4-dic · v143';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -8629,9 +8652,9 @@ function renderRuta(){
           ${window.Visitas ? Visitas.htmlParada(p) : ''}
         </div>
         <div class="fila-acciones">
-          <button class="ir-parada" data-id="${p.id}" title="Ir a esta parada (una sola parada: funciona sin internet con el mapa descargado)">🧭</button>
-          <button class="borrar-def" data-id="${p.id}" title="Eliminar definitivamente este prospecto">🗑</button>
-          <button class="quitar-parada" data-id="${p.id}" title="Quitar de la ruta">✕</button>
+          <button class="ir-parada" data-id="${p.id}" title="Ir a esta parada (una sola parada: funciona sin internet con el mapa descargado)" aria-label="Ir a esta parada"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg></button>
+          <button class="borrar-def" data-id="${p.id}" title="Eliminar definitivamente este prospecto" aria-label="Eliminar definitivamente este prospecto"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>
+          <button class="quitar-parada" data-id="${p.id}" title="Quitar de la ruta" aria-label="Quitar de la ruta"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </div>
       </div>`;
   }).join('');
@@ -8640,22 +8663,33 @@ function renderRuta(){
     ? `~${rutaCalculada.distanciaRealKm.toFixed(1)} km por calles · ~${Math.round(rutaCalculada.duracionRealMin)} min`
     : `~${distTotal.toFixed(1)} km en línea recta`;
 
+  const real = rutaCalculada.distanciaRealKm != null;
+  const kmTxt = (real ? rutaCalculada.distanciaRealKm : distTotal).toFixed(1);
+  const minTxt = real ? Math.round(rutaCalculada.duracionRealMin) : '—';
+  const sinNet = !navigator.onLine;
   sheetBody.innerHTML = `
-    <div style="margin-bottom:12px;">
-      <div style="font-weight:700; font-size:15px;">${paradas.length} paradas · ${resumenDistancia}</div>
-      <div style="font-size:12px; color:var(--text-dim);">Ruta optimizada${origen ? ' desde tu ubicación actual' : ''} para evitar vueltas y cruces cuando hay negocios muy juntos. ✕ la quita solo de esta ruta; 🗑 la elimina definitivamente.${rutaCalculada.distanciaRealKm == null ? ' La distancia es aproximada (línea recta); si hay señal, se ajusta sola a la ruta real por calles.' : ''}</div>
+    <div class="rt-sum" role="group" aria-label="Resumen de la ruta">
+      <div class="rt-stat"><b>${paradas.length}</b><span>paradas</span></div>
+      <div class="rt-stat"><b>${kmTxt}</b><span>km${real ? '' : ' (aprox.)'}</span></div>
+      <div class="rt-stat"><b>${minTxt}</b><span>min</span></div>
     </div>
-    <div id="climaRutaBox" style="font-size:12px; color:var(--text-dim); background:var(--surface-2); border-radius:10px; padding:8px 10px; margin-bottom:12px;">Consultando clima de la ruta…</div>
+    <div id="climaRutaBox" class="rt-clima">Consultando clima de la ruta…</div>
     ${window.Visitas ? Visitas.htmlBarra() : ''}
     ${filas}
-    <div class="save-row" style="margin-top:14px;">
-      <button class="btn primary" id="btnSiguienteParada" style="flex:2">➡️ Siguiente parada · Google Maps</button>
-      <button class="btn" id="btnSiguienteParadaApple">Apple Maps</button>
-    </div>
-    <div style="font-size:11px; color:var(--text-dim); margin:6px 0 0;">Abre solo UNA parada a la vez, desde donde estás: así Google/Apple Maps pueden trazar la ruta sin internet si descargaste el mapa de la zona. «Siguiente» es la primera parada sin visita registrada hoy.</div>
-    <div class="save-row" style="margin-top:10px;">
-      <button class="btn primary" id="btnAbrirGoogleMaps" style="flex:2">📍 Abrir ruta completa (necesita internet)</button>
-      <button class="btn danger" id="btnCancelarRuta">Cancelar</button>
+    <details class="rt-ayuda">
+      <summary>¿Cuál botón usar?</summary>
+      <p><b>Navegar con Google Maps</b> abre toda la ruta con sus paradas en el orden optimizado; necesita internet.</p>
+      <p><b>Solo siguiente parada</b> abre únicamente la primera parada sin visita de hoy, desde donde estás. Funciona sin internet si descargaste el mapa de la zona en Google/Apple Maps.</p>
+      <p>Ruta optimizada${origen ? ' desde tu ubicación actual' : ''} para evitar vueltas. Quitar (✕) saca la parada solo de esta ruta; el bote de basura elimina el prospecto.${real ? '' : ' La distancia es aproximada (línea recta); con señal se ajusta sola a la ruta por calles.'}</p>
+    </details>
+    <div class="rt-dock${sinNet ? ' off' : ''}">
+      <button class="btn primary rt-go" id="btnAbrirGoogleMaps"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/></svg><span class="t"><b>Navegar con Google Maps</b><small>Ruta completa · ${paradas.length} parada${paradas.length === 1 ? '' : 's'}${paradas.length > 10 ? ' (se abren las primeras 10)' : ''}</small></span></button>
+      ${sinNet ? '<div class="rt-aviso">Sin internet: usa «Solo siguiente parada».</div>' : ''}
+      <div class="rt-alt">
+        <button class="btn" id="btnSiguienteParada"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg><span>Solo siguiente parada</span></button>
+        <button class="btn" id="btnSiguienteParadaApple">Apple Maps</button>
+      </div>
+      <button class="rt-cancel" id="btnCancelarRuta">Cancelar ruta</button>
     </div>
   `;
 

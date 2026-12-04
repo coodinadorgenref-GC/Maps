@@ -220,7 +220,7 @@ function recorridoTxt(zonas) {
 }
 function htmlZonasIr(fecha, zonas) {
   const it = (zonas || []).map((z, k) => ({ z: z, k: k, u: ubicZona(z) })); if (!it.some(x => x.u)) return '';
-  return `<div style="margin:8px 0">${it.map(x => x.u ? `<button class="vs-chip" data-vs-a="ir-zona" data-vs-id="${esc(fecha)}" data-vs-x="${x.k}">🧭 Ir a ${esc(x.z)}</button>` : `<span class="vs-chip add">${esc(x.z)} · sin ubicación</span>`).join('')}</div>`;
+  return `<div style="margin:8px 0">${it.map(x => x.u ? `<button class="vs-chip" data-vs-a="ir-zona" data-vs-id="${esc(fecha)}" data-vs-x="${x.k}">${IC('nav', 15)} Ir a ${esc(x.z)}</button>` : `<span class="vs-chip add">${esc(x.z)} · sin ubicación</span>`).join('')}</div>`;
 }
 
 /* ───────────── Plan semanal ───────────── */
@@ -429,6 +429,18 @@ async function buscarCot(texto) {
 /* ───────────── Interfaz ───────────── */
 let vista = 'hoy', semLunes = null, abierto = '', raiz = null, equipoSel = '', equipoLunes = null;
 const semanaInicial = () => { const h = hoyIso(), d = fechaDeIso(h).getDay(); return lunesDe(d === 6 || d === 0 ? sumaDias(h, 3) : h); };   // sábado/domingo: ya se planea la siguiente
+const ICO = {
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  nav: '<polygon points="3 11 22 2 13 21 11 13 3 11"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  route: '<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  sync: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'
+};
+const IC = (k, w) => `<svg class="vs-ic" width="${w || 18}" height="${w || 18}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
 function estilos() {
   if (document.getElementById('vs-estilos')) return;
   const s = document.createElement('style'); s.id = 'vs-estilos';
@@ -456,7 +468,23 @@ function estilos() {
   .vs-h{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line);font-weight:700;font-size:16px}.vs-h button{margin-left:auto;background:none;border:0;color:var(--text);font-size:22px;min-width:44px;min-height:44px}
   .vs-b{padding:12px 16px;overflow:auto;flex:1}.vs-b .vs-btn{width:100%;margin-bottom:8px}
   .vs-in{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);color:var(--text);padding:8px 12px;font-size:16px;margin:4px 0 10px;box-sizing:border-box}
-  .vs-res{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;font-size:13px}`;
+  .vs-res{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;font-size:13px}
+  .vs-seg{background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px}.vs-seg button{border:0;background:transparent;color:var(--text-dim);min-height:42px;border-radius:9px;transition:background 150ms,color 150ms}.vs-seg button.on{background:var(--accent);color:var(--accent-ink)}
+  .vs-hd{font-weight:700;font-size:17px;line-height:1.25;text-transform:capitalize}
+  .vs-prog{height:8px;border-radius:4px;margin:10px 0 6px}.vs-prog i{transition:width 250ms ease}
+  .vs-ic{flex:none}
+  .vs-v{border-radius:14px;padding:12px;box-shadow:var(--shadow-1)}.vs-v.hecha{opacity:1;background:var(--surface-2);border-left:3px solid var(--teal)}.vs-v.hecha .vs-nm b{color:var(--text-dim)}
+  .vs-n{min-width:28px;height:28px;font-size:13px}.vs-nm b{font-size:15px;line-height:1.25}.vs-cli{font-size:12px;color:var(--text-dim);margin-top:2px}
+  .vs-mas{display:flex;align-items:center;justify-content:center;color:var(--text-dim)}
+  .vs-acc{gap:8px;margin-top:10px}.vs-acc button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;border-radius:12px;font-size:13.5px;transition:transform 150ms,filter 150ms}.vs-acc button:active{transform:scale(.98)}.vs-acc button.sec{flex:0 0 auto;padding:0 14px}
+  .vs-dock{position:sticky;bottom:0;z-index:4;background:linear-gradient(to top,var(--surface) 72%,transparent);padding:16px 0 6px;margin-top:2px}
+  .vs-go{display:flex;align-items:center;justify-content:center;gap:12px;min-height:58px;margin:0;border-radius:14px;text-align:left}.vs-go-t{display:flex;flex-direction:column;line-height:1.2}.vs-go-t b{font-size:15px}.vs-go-t small{font-weight:500;font-size:12px;opacity:.8}
+  .vs-sec2{display:flex;gap:8px;margin-top:8px}.vs-sec2 .vs-btn{flex:1;margin:0;width:auto;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;padding:0 8px}
+  .vs-foot{display:flex;align-items:center;gap:8px;margin-top:14px;padding-top:6px;border-top:1px solid var(--line)}.vs-foot .vs-dim{flex:1}
+  .vs-link{display:inline-flex;align-items:center;gap:6px;background:none;border:0;color:var(--text-dim);font-size:13px;font-weight:600;min-height:44px;padding:0 6px}
+  .vs-chip svg{margin-right:2px}
+  .vs-acc button:focus-visible,.vs-btn:focus-visible,.vs-seg button:focus-visible,.vs-mas:focus-visible,.vs-link:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+  @media(prefers-reduced-motion:reduce){.vs-acc button,.vs-seg button,.vs-prog i{transition:none}.vs-acc button:active{transform:none}}`;
   document.head.appendChild(s);
 }
 function overlay(clase) { estilos(); const o = document.createElement('div'); o.className = 'vs-ov ' + (clase || ''); document.body.appendChild(o); return o; }
@@ -480,7 +508,7 @@ function pintar() {
   if (!raiz) return;
   const adm = soyAdmin(), tabs = [['hoy', 'Hoy'], ['semana', 'Semana']].concat(adm ? [['equipo', 'Equipo']] : []);
   raiz.innerHTML = `<div class="vs-seg">${tabs.map(t => `<button class="${vista === t[0] ? 'on' : ''}" data-vs-a="vista" data-vs-id="${t[0]}">${t[1]}</button>`).join('')}</div>` +
-    (vista === 'hoy' ? htmlHoy() : vista === 'semana' ? htmlSemana() : htmlEquipo()) + `<div class="vs-dim" style="margin-top:12px">${esc(estadoSyncTexto())}</div><button class="vs-btn blk" data-vs-a="sync-ahora" style="margin:6px 0 0">⟳ Sincronizar ahora</button>`;
+    (vista === 'hoy' ? htmlHoy() : vista === 'semana' ? htmlSemana() : htmlEquipo()) + `<div class="vs-foot"><span class="vs-dim">${esc(estadoSyncTexto())}</span><button class="vs-link" data-vs-a="sync-ahora">${IC('sync', 15)}Sincronizar ahora</button></div>`;
   enlazar(raiz);
 }
 const lugarDe = v => (v.localidad || v.municipio || '') + (v.telefono ? (v.localidad || v.municipio ? ' · ' : '') + v.telefono : '');
@@ -490,21 +518,22 @@ function htmlFolios(v) {
     fs.filter(f => (f.items || []).length).map(f => `<details class="vs-dim" style="margin-top:4px"><summary>${esc(f.folio)}: ${f.items.length} producto${f.items.length === 1 ? '' : 's'}</summary>${f.items.map(i => `<div>${esc(i.c)} × ${esc(i.d)}${i.s ? ' (' + esc(i.s) + ')' : ''}</div>`).join('')}</details>`).join('');
 }
 function htmlVisita(v, i, soloLeer) {
-  return `<div class="vs-v ${v.estado}"><div class="vs-vh"><span class="vs-n">${i + 1}</span><div class="vs-nm"><b>${esc(v.nombre)}</b><div class="vs-dim">${esc(lugarDe(v))}</div>${v.cli ? `<div class="vs-dim">Cliente: ${esc(v.cli.nombre)}${v.cli.id ? ' · ID ' + esc(v.cli.id) : ''}</div>` : ''}</div>${soloLeer ? '' : `<button class="vs-mas" data-vs-a="mas" data-vs-id="${esc(v.id)}" aria-label="Más opciones">⋯</button>`}</div>
+  const hecha = v.estado === 'hecha', lugar = lugarDe(v);
+  return `<article class="vs-v ${v.estado}"><div class="vs-vh"><span class="vs-n" aria-label="Parada ${i + 1}">${hecha ? IC('check', 15) : i + 1}</span><div class="vs-nm"><b>${esc(v.nombre)}</b>${lugar ? `<div class="vs-dim">${esc(lugar)}</div>` : ''}${v.cli ? `<div class="vs-cli">Cliente: ${esc(v.cli.nombre)}${v.cli.id ? ' · ID ' + esc(v.cli.id) : ''}</div>` : ''}</div>${soloLeer ? '' : `<button class="vs-mas" data-vs-a="mas" data-vs-id="${esc(v.id)}" aria-label="Más opciones">${IC('more', 20)}</button>`}</div>
     ${v.obs ? `<div class="vs-obs">${esc(v.obs)}</div>` : ''}${htmlFolios(v)}
-    ${soloLeer ? '' : `<div class="vs-acc"><button class="pri" data-vs-a="hecha" data-vs-id="${esc(v.id)}">${v.estado === 'hecha' ? '✓ Visitada (deshacer)' : 'Visita hecha'}</button><button data-vs-a="ir" data-vs-id="${esc(v.id)}" aria-label="Ir a esta parada">🧭</button><button data-vs-a="ficha" data-vs-id="${esc(v.id)}">Ficha</button></div>`}</div>`;
+    ${soloLeer ? '' : `<div class="vs-acc"><button class="pri" data-vs-a="hecha" data-vs-id="${esc(v.id)}">${IC(hecha ? 'undo' : 'check')}<span>${hecha ? 'Visitada · deshacer' : 'Visita hecha'}</span></button><button class="sec" data-vs-a="ir" data-vs-id="${esc(v.id)}" aria-label="Ir a esta parada">${IC('nav')}<span>Ir</span></button><button class="sec" data-vs-a="ficha" data-vs-id="${esc(v.id)}">${IC('file')}<span>Ficha</span></button></div>`}</article>`;
 }
 function htmlHoy() {
   const f = hoyIso(), vs = delDia(f), pl = planDe(f), d = pl && pl.dias[f], hechas = vs.filter(v => v.estado === 'hecha').length, sug = sugeridasDia(f);
   const atras = activas().filter(v => v.estado === 'pendiente' && v.fecha < f && v.fecha >= sumaDias(f, -14));
-  let h = `<div style="font-weight:700;font-size:15px">${esc(fechaLarga(f))}</div><div class="vs-dim">${d && d.zonas.length ? esc(d.zonas.join(' / ')) + ' · ' + horaTxt(d.ini) + ' - ' + horaTxt(d.fin) : 'Sin población asignada hoy. Asígnala en «Semana» o agrega paradas desde el mapa.'}</div>`;
+  let h = `<div class="vs-hd">${esc(fechaLarga(f))}</div><div class="vs-dim">${d && d.zonas.length ? esc(d.zonas.join(' / ')) + ' · ' + horaTxt(d.ini) + ' - ' + horaTxt(d.fin) : 'Sin población asignada hoy. Asígnala en «Semana» o agrega paradas desde el mapa.'}</div>`;
   if (d && d.zonas.length) h += htmlZonasIr(f, d.zonas);
-  if (vs.length) h += `<div class="vs-prog"><i style="width:${Math.round(hechas * 100 / vs.length)}%"></i></div><div class="vs-dim" style="margin-bottom:10px">${hechas} de ${vs.length} visita${vs.length === 1 ? '' : 's'}</div>`;
+  if (vs.length) h += `<div class="vs-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${vs.length}" aria-valuenow="${hechas}"><i style="width:${Math.round(hechas * 100 / vs.length)}%"></i></div><div class="vs-dim" style="margin-bottom:12px">${hechas} de ${vs.length} visita${vs.length === 1 ? '' : 's'}</div>`;
   if (sug.length) h += `<div class="vs-dia"><b>${sug.length} sugerida${sug.length === 1 ? '' : 's'} para hoy</b><div class="vs-dim">Según la frecuencia de cada prospecto en ${esc(d.zonas.join(' / '))}.</div>${sug.slice(0, 5).map(x => `<div class="vs-fila"><div class="t"><b>${esc(x.p.nombre)}</b><div class="vs-dim">${esc(x.p.localidad || x.p.municipio || '')}${x.tipo === 'nunca' ? ' · sin visita previa' : x.atraso > 0 ? ' · vencida hace ' + x.atraso + ' d' : ''}</div></div><button class="vs-btn" data-vs-a="quitar-sug" data-vs-id="${esc(x.p.id)}" data-vs-x="${f}" aria-label="Quitar sugerida">✕</button></div>`).join('')}${sug.length > 5 ? `<div class="vs-dim">y ${sug.length - 5} más…</div>` : ''}<button class="vs-btn pri blk" data-vs-a="conf-sug" data-vs-id="${f}">Programar las ${sug.length}</button></div>`;
   h += vs.length ? vs.map((v, i) => htmlVisita(v, i)).join('') : (sug.length ? '' : '<div class="empty">No hay visitas para hoy.</div>');
-  if (vs.some(v => v.estado !== 'hecha')) h += `<button class="vs-btn pri blk" data-vs-a="ruta-mapa">🗺 Ver ruta en el mapa</button>`;
-  h += `<button class="vs-btn blk" data-vs-a="cliente" data-vs-id="${f}">🔎 Buscar cliente y programar visita</button>`;
-  h += `<button class="vs-btn blk" data-vs-a="agregar-mapa">＋ Agregar paradas desde el mapa</button>`;
+  const pend = vs.filter(v => v.estado !== 'hecha').length;
+  if (pend) h += `<div class="vs-dock"><button class="vs-btn pri blk vs-go" data-vs-a="ruta-mapa">${IC('route', 22)}<span class="vs-go-t"><b>Ver ruta en el mapa</b><small>${pend} parada${pend === 1 ? '' : 's'} pendiente${pend === 1 ? '' : 's'}</small></span></button></div>`;
+  h += `<div class="vs-sec2"><button class="vs-btn" data-vs-a="cliente" data-vs-id="${f}">${IC('search', 17)}<span>Buscar cliente</span></button><button class="vs-btn" data-vs-a="agregar-mapa">${IC('plus', 17)}<span>Agregar del mapa</span></button></div>`;
   if (atras.length) h += `<div style="margin-top:14px;font-weight:700;font-size:14px">Atrasadas (${atras.length})</div>` + atras.sort((a, b) => a.fecha < b.fecha ? 1 : -1).map(v => `<div class="vs-fila"><div class="t"><b>${esc(v.nombre)}</b><div class="vs-dim">${esc(fechaCorta(v.fecha))} · ${esc(v.localidad || v.municipio || '')}</div></div><button class="vs-btn" data-vs-a="mas" data-vs-id="${esc(v.id)}">⋯</button><button class="vs-btn" data-vs-a="hoy-mover" data-vs-id="${esc(v.id)}">Pasar a hoy</button></div>`).join('');
   return h;
 }
@@ -759,7 +788,7 @@ function htmlBarra() {
 }
 function htmlParada(p) {
   const v = visitaDeHoy(p.id); if (!v) return ''; estilos();
-  return `${v.obs ? `<div class="vs-obs">${esc(v.obs)}</div>` : ''}${htmlFolios(v)}<div class="vs-acc"><button class="pri" data-vs-a="hecha" data-vs-id="${esc(v.id)}">${v.estado === 'hecha' ? '✓ Visitada (deshacer)' : 'Visita hecha'}</button><button data-vs-a="mas" data-vs-id="${esc(v.id)}" aria-label="Más opciones">⋯</button></div>`;
+  return `${v.obs ? `<div class="vs-obs">${esc(v.obs)}</div>` : ''}${htmlFolios(v)}<div class="vs-acc"><button class="pri" data-vs-a="hecha" data-vs-id="${esc(v.id)}">${IC(v.estado === 'hecha' ? 'undo' : 'check')}<span>${v.estado === 'hecha' ? 'Visitada · deshacer' : 'Visita hecha'}</span></button><button class="sec" data-vs-a="mas" data-vs-id="${esc(v.id)}" aria-label="Más opciones">${IC('more', 20)}</button></div>`;
 }
 const _acc = accion;
 function accionExtra(a, id, x) { if (a === 'sync-ahora') { API.sincronizarAhora(); try { toast('Sincronizando…'); } catch (e) {} return; } if (a === 'abrir-rutas') { try { cambiarTab('agenda', 'mapa'); } catch (e) {} return; } return _acc(a, id, x); }
