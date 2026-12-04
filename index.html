@@ -1360,7 +1360,8 @@ html[data-theme="claro"] .text-dim, html[data-theme="claro"] .drawer-sub{ color:
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<!-- v137: copia propia del SDK de Firestore que usa la base "default" (la única que existe en el proyecto). Si no carga, vuelve al SDK original. -->
+<script src="vendor/firebase-firestore-compat-10.14.1-gc.js" onerror="document.write('<script src=&quot;https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js&quot;><\/script>')"></script>
 <!-- jsPDF, para generar el ticket en PDF sin backend -->
 <script src="nota-venta.js"></script>
 <script src="logos-marcas.js"></script>
@@ -4455,7 +4456,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '4-dic · v136';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '4-dic · v137';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){

@@ -3,7 +3,7 @@
 // para que la herramienta funcione sin señal una vez usada al menos una vez
 // en la zona donde se necesita.
 
-const CACHE_SHELL = 'rutas-gc-shell-v136';
+const CACHE_SHELL = 'rutas-gc-shell-v137';
 const CACHE_TILES = 'rutas-gc-tiles-v1';
 
 const SHELL_ASSETS = [
@@ -35,6 +35,7 @@ const SHELL_ASSETS = [
   // Firebase (bloquea el arranque de la app si no carga) y librerías de PDF/Excel:
   'https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js',
   'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js',
+  './vendor/firebase-firestore-compat-10.14.1-gc.js',
   'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
   'https://cdn.sheetjs.com/xlsx-0.18.5/package/dist/xlsx.full.min.js'
