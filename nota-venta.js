@@ -74,7 +74,7 @@ const EXISTENCIA_NOTA = { movil: 'ALM. MÓVIL', pedido: 'PEDIDO' };
 /* ---------- PDF: devuelve el objeto jsPDF (usa .output('blob') para compartir) ---------- */
 function generarPdfNotaVenta(venta) {
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+  const doc = new jsPDF({ unit: 'mm', format: 'letter', compress: true });
   const PW = 215.9, PH = 279.4, MX = 14, TW = PW - 2 * MX;
   const LIM = PH - 14; // límite inferior del contenido (deja margen para "Hoja X de N")
   const VERDE = [34, 177, 76]; // #22b14c — mismo verde del catálogo de inventario

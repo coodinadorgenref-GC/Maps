@@ -1256,7 +1256,7 @@ function _cotNombrePdf(cot) { return 'Cotización ' + String((cot && cot.folio) 
 /** cot: { folio, fecha, agencia, cliente, telefono, idCliente, moto, anio, vendedorNombre, total, items:[{cantidad, sku, descripcion, disponibilidad, precio, precioAprox, importe}] } */
 function hojaCotizacionConstruir(jsPDF, cot, logo) {
     cot = cotConPromos(cot);   // el servidor la valúa a precio de lista: aquí se respeta la promoción / mayoreo según la cantidad
-    const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+    const doc = new jsPDF({ unit: 'mm', format: 'letter', compress: true });
     doc.setProperties({ title: _cotNombrePdf(cot).replace(/\.pdf$/, ''), subject: 'Cotización ' + String(cot.folio || '') });
     const PW = 215.9, PH = 279.4, MX = 14, TW = PW - 2 * MX, LIM = PH - 18;
     const VERDE = [34, 177, 76], VERDE_TXT = [4, 120, 87], OSC = [15, 23, 42], GRIS = [71, 85, 105], LINEA = [203, 213, 225], FONDO = [241, 245, 249];
