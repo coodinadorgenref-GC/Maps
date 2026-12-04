@@ -1383,6 +1383,15 @@ html[data-theme="claro"] .text-dim, html[data-theme="claro"] .drawer-sub{ color:
    más adelante vea el panel central de monitoreo.
    ════════════════════════════════════════════════════════════ */
 const LOGIN_API_URL = "https://catalogo-labarata-proxy.catalogo-labarata.workers.dev";
+/** Identificador propio y estable de este aparato (el userAgent no distingue dos equipos iguales ni dos navegadores del mismo equipo).
+ *  El servidor lo usa para que un login nuevo reemplace SOLO la sesión de este dispositivo y no la de tus otros aparatos. */
+function idDispositivoMaps(){
+  try{
+    let id = localStorage.getItem("id_dispositivo_maps");
+    if(!id){ id = "ID:" + (crypto.randomUUID ? crypto.randomUUID().slice(0,12) : Math.random().toString(36).slice(2,14)); localStorage.setItem("id_dispositivo_maps", id); }
+    return id;
+  }catch(e){ return "ID:sin-almacenamiento"; }
+}
 const SESION_MAPS_KEY = "sesion_maps_gc";
 const TIEMPO_EXPIRACION_SESION_MAPS_MS = 15 * 60 * 1000; // debe coincidir con el default del servidor
 const DURACION_RECORDARME_MAPS_MS = 60 * 60 * 1000; // debe coincidir con "Recuérdame" del servidor
@@ -1524,7 +1533,7 @@ async function manejarInicioDeSesionMaps(){
     const r = await fetchConTimeoutMaps(LOGIN_API_URL, { method:"POST", mode:"cors", headers:{"Content-Type":"text/plain"},
       body: JSON.stringify({
         action:"login", app:"maps", correo: identificador, codigoAcceso: pin,
-        dispositivo: (navigator.userAgent||"").slice(0,180),
+        dispositivo: idDispositivoMaps() + "|" + (navigator.userAgent||"").slice(0,180),
         recordarme: document.getElementById("loginRecordarme")?.checked || false
       })
     }, TIMEOUT_LOGIN_MAPS_MS);
@@ -4456,7 +4465,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '4-dic · v139';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '4-dic · v140';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
