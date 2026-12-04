@@ -325,14 +325,18 @@ async function diagnosticar() {   // v135: diagnóstico por pasos; cada paso se 
   try { await conTope(fetch('https://firestore.googleapis.com/', { mode: 'no-cors', cache: 'no-store' }), 6000); partes.push('Google:alcanzable'); }
   catch (x) { partes.push('Google:SIN RESPUESTA'); }
   mostrar('probando REST…');
-  try {
-    const tk = u ? await conTope(u.getIdToken(), 6000) : '';
-    const url = 'https://firestore.googleapis.com/v1/projects/' + firebaseConfig.projectId + '/databases/(default)/documents/visitas_ruta?pageSize=1&key=' + encodeURIComponent(firebaseConfig.apiKey);
-    const r = await conTope(fetch(url, { headers: tk ? { Authorization: 'Bearer ' + tk } : {} }), 9000);
-    let msg = '';
-    if (!r.ok) { try { const j = await r.json(); msg = j && j.error ? ((j.error.status || '') + ' ' + (j.error.message || '')).trim().slice(0, 140) : ''; } catch (x) {} }
-    partes.push('REST:' + r.status + (msg ? ' ' + msg : ''));
-  } catch (x) { partes.push('REST:' + ((x && (x.code || x.message)) || 'error')); }
+  const tk = await (async () => { try { return u ? await conTope(u.getIdToken(), 6000) : ''; } catch (x) { return ''; } })();
+  const probarRest = async (dbId, etiqueta) => {
+    try {
+      const url = 'https://firestore.googleapis.com/v1/projects/' + firebaseConfig.projectId + '/databases/' + dbId + '/documents/visitas_ruta?pageSize=1&key=' + encodeURIComponent(firebaseConfig.apiKey);
+      const r = await conTope(fetch(url, { headers: tk ? { Authorization: 'Bearer ' + tk } : {} }), 9000);
+      let msg = '';
+      if (!r.ok) { try { const j = await r.json(); msg = j && j.error ? ((j.error.status || '') + ' ' + (j.error.message || '')).trim().slice(0, 70) : ''; } catch (x) {} }
+      return etiqueta + ':' + r.status + (msg ? ' ' + msg : '');
+    } catch (x) { return etiqueta + ':' + ((x && (x.code || x.message)) || 'error'); }
+  };
+  const rr = await Promise.all([probarRest('(default)', 'BD(default)'), probarRest('default', 'BD«default»')]);
+  rr.forEach(t => partes.push(t));
   mostrar('probando SDK…');
   try { await conTope(fb().collection('visitas_ruta').limit(1).get({ source: 'server' }), 8000); partes.push('SDK:ok'); }
   catch (x) { partes.push('SDK:' + ((x && (x.code || x.message)) || 'error')); }
