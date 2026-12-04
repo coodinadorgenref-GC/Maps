@@ -298,6 +298,27 @@ function fusionar(mapa, store, r) {
   if (l && (l.upd || 0) >= (r.upd || 0)) return;
   const nuevo = Object.assign({}, r, { pend: false }); mapa.set(r.id, nuevo); idbPut(store, nuevo);
 }
+let dedupOcupado = false;
+function deduplicar() {   // v139: la misma visita (dueño + prospecto + día) capturada en dos aparatos: se queda UNA y las demás pasan a «omitida» (nada se borra)
+  if (dedupOcupado) return; dedupOcupado = true;
+  try {
+    const u = usr(); if (!u) return;
+    const grupos = new Map();
+    V.forEach(v => { if (v.owner === u && v.estado !== 'omitida' && v.pid && v.fecha) { const k = v.pid + '|' + v.fecha; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(v); } });
+    grupos.forEach(lista => {
+      if (lista.length < 2) return;
+      // orden determinista (igual en todos los aparatos): hecha primero, más folios, hecha más reciente, y por último el id
+      lista.sort((a, b) => ((b.estado === 'hecha') - (a.estado === 'hecha')) || ((b.folios || []).length - (a.folios || []).length) || ((b.hechaTs || 0) - (a.hechaTs || 0)) || (a.id < b.id ? -1 : 1));
+      const g = lista[0];
+      lista.slice(1).forEach(p => {
+        let cambio = false;
+        (p.folios || []).forEach(f => { if (f && !(g.folios || []).some(x => x && x.folio === f.folio)) { (g.folios = g.folios || []).push(f); cambio = true; } });
+        if (cambio) guardarV(g);
+        p.estado = 'omitida'; p.omitidaTs = Date.now(); p.dup = true; guardarV(p);
+      });
+    });
+  } catch (e) { console.warn('[Rutas] deduplicar:', e); } finally { dedupOcupado = false; }
+}
 function iniciarSync() {
   const u = usr(); if (!u || !fb() || !fbListo()) return;
   const admin = soyAdmin(), key = u + '|' + (admin ? 'A' : 'V'); if (key === subKey) return;
@@ -308,7 +329,7 @@ function iniciarSync() {
     if (admin) { qv = qv.where('fecha', '>=', desde); qp = qp.where('semana', '>=', lunesDe(desde)); }
     else { qv = qv.where('owner', '==', u); qp = qp.where('owner', '==', u); }
     const onErr = err => { errSync = (err && err.code) || 'error'; refrescar(); };
-    unsubs.push(qv.onSnapshot(s => { errSync = ''; s.docChanges().forEach(c => fusionar(V, 'visitas', c.doc.data())); refrescar(); }, onErr));
+    unsubs.push(qv.onSnapshot(s => { errSync = ''; s.docChanges().forEach(c => fusionar(V, 'visitas', c.doc.data())); deduplicar(); refrescar(); }, onErr));
     unsubs.push(qp.onSnapshot(s => { s.docChanges().forEach(c => fusionar(PL, 'planes', c.doc.data())); refrescar(); }, onErr));
   } catch (e) { errSync = 'error'; }
 }
@@ -755,6 +776,7 @@ function siguientePendiente() {
 let usuarioMigrado = '';
 function latido() {
   if (!cargado) return;
+  deduplicar();
   if (!fbListo()) { try { iniciarFirebaseVentaRuta(); } catch (e) {} }
   iniciarSync();
   const u = usr(); if (u && u !== usuarioMigrado) { usuarioMigrado = u; migrar().then(refrescar); }
