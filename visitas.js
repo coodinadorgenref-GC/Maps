@@ -380,7 +380,8 @@ function estadoSyncTexto() {
   if (window._fsRoto) return '⚠️ El motor de Firestore se trabó en este aparato' + (n ? ' (' + n + ' por enviar, a salvo en este aparato)' : '') + '. Pulsa «Sincronizar ahora» para repararlo.';
   if (!navigator.onLine) return 'Sin conexión: todo se guarda en este aparato' + (n ? ' (' + n + ' por enviar)' : '') + ' y se envía solo al volver la señal.';
   if (errSync) return '⚠️ No se pudo sincronizar ahora' + (n ? ' (' + n + ' por enviar)' : '') + ' [' + errSync + (ultErrMsg ? ': ' + ultErrMsg : '') + ']' + (diagFs ? ' Diagnóstico: ' + diagFs + '.' : '') + ' Se reintenta solo.';
-  if (diagFs && !errSync) return 'Sincronizando… Diagnóstico: ' + diagFs;
+  if (diagFs && !errSync && /^probando/.test(diagFs)) return 'Sincronizando… ' + diagFs;
+  if (!errSync && !n) diagFs = '';   // v138: sin errores y sin pendientes, el diagnóstico ya no hace falta
   if (!fbListo()) return 'Conectando con el servidor…' + (n ? ' (' + n + ' por enviar)' : '') + ' Se reintenta solo.';
   return n ? 'Enviando ' + n + ' cambio' + (n === 1 ? '' : 's') + '…' : 'Todo sincronizado.';
 }
