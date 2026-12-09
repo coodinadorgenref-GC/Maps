@@ -629,7 +629,7 @@ const secDeLinea = l => (l && l.seccion) || seccion;
 const seccionInicial = () => { const m = seccionesQueCotizo(); const a = almacenCuenta(); const propia = a && seccionDeTexto(a); return (propia && m.indexOf(propia) !== -1) ? propia : m[0]; };
 /** Sección principal de la cotización: la que más partidas tiene (empata la tuya). Solo define la agencia con la que se guarda. */
 function seccionPrincipal() {
-  const c = {}; lineas.forEach(l => { if (l.tipo !== 'pedido') c[secDeLinea(l)] = (c[secDeLinea(l)] || 0) + 1; });
+  const c = {}; lineas.forEach(l => { c[secDeLinea(l)] = (c[secDeLinea(l)] || 0) + 1; });
   const ks = Object.keys(c).sort((a, b) => c[b] - c[a] || (a === seccion ? -1 : 1)); return ks[0] || seccion;
 }
 const agenciaAuto = () => { const sp = seccionPrincipal(); return (sp === 'SUZUKI' || sp === 'BAJAJ') ? sp : (almacenCuenta().indexOf('CARABELA') !== -1 ? 'CARABELA' : 'VENTO'); };
@@ -750,6 +750,14 @@ function refrescarPrecios() {
     else pintarLineas();
   }, 120);
 }
+/** Agencia que surte un producto bajo pedido. Cuenta ligada a una sola agencia: se toma de ella (solo se muestra).
+ *  Admin (o cuenta que cotiza en varias secciones): elige. El servidor vuelve a validar los permisos. */
+function surteHtml(l) {
+  const secs = seccionesQueCotizo(), cur = secDeLinea(l);
+  if (secs.length <= 1) return '<p class="cz-ayuda" style="margin:0 0 6px">Surte: <b>' + esc(SECCIONES[cur] || cur) + '</b></p>';
+  return '<div class="cz-campo"><label for="cz-su-' + l.id + '">Surte (agencia que lo pide)</label><select id="cz-su-' + l.id + '" data-id="' + l.id + '" data-act="surte">'
+    + secs.map(x => '<option value="' + x + '"' + (x === cur ? ' selected' : '') + '>' + esc(SECCIONES[x]) + '</option>').join('') + '</select></div>';
+}
 function pintarLineas() {
   const cont = $('cz-lineas');
   if (!lineas.length) { cont.innerHTML = '<p class="cz-ayuda" style="margin-top:10px">Aún no hay productos. Busca un SKU o agrega uno bajo pedido.</p>'; actualizarImportes(); return; }
@@ -762,7 +770,7 @@ function pintarLineas() {
       + opc.map(x => '<option value="' + esc(x.sucursal) + '"' + (x.sucursal === cur.sucursal ? ' selected' : '') + '>' + esc(x.sucursal) + ' (' + x.cantidad + ')' + '</option>').join('') + '</select>'
       + (cur.propia ? '<p class="cz-ayuda">' + (cur.mia ? '<span class="cz-badge cz-ok">' + IC.ok + ' Sin traspaso</span>' : '<span class="cz-badge cz-aten">' + IC.camion + ' Traspaso' + (cur.eta ? ' · llega en ' + esc(cur.eta) : '') + '</span>') + '</p>' : '') + '</div>' : '';
     const cabeza = ped
-      ? '<div style="flex:1;min-width:0"><div class="cz-campo"><label for="cz-np-' + l.id + '">Número de parte (solo lo ves tú; no sale en la hoja)</label>'
+      ? '<div style="flex:1;min-width:0">' + surteHtml(l) + '<div class="cz-campo"><label for="cz-np-' + l.id + '">Número de parte (solo lo ves tú; no sale en la hoja)</label>'
         + '<input id="cz-np-' + l.id + '" data-id="' + l.id + '" data-campo="numeroParte" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + esc(l.numeroParte) + '">'
         + '<p class="cz-ayuda" id="cz-vn-' + l.id + '" role="status" aria-live="polite">' + esc(l.vnTexto || '') + '</p></div>'
         + '<div class="cz-campo"><label for="cz-ds-' + l.id + '">Descripción</label><input id="cz-ds-' + l.id + '" data-id="' + l.id + '" data-campo="descripcion" type="text" autocomplete="off" value="' + esc(l.descripcion) + '"></div>'
@@ -811,7 +819,7 @@ function mostrarOferta(sku) {
   box.innerHTML = '<b>Ofrécelo al cliente</b>' + partes.join('<br>'); box.hidden = false;
 }
 function agregarPedido() {
-  lineas.push({ id: ++seq, tipo: 'pedido', sku: '', descripcion: '', disponibilidad: 'Bajo pedido', cantidad: 1, numeroParte: '', precioAprox: '' });
+  lineas.push({ id: ++seq, tipo: 'pedido', sku: '', descripcion: '', disponibilidad: 'Bajo pedido', seccion: seccionInicial(), cantidad: 1, numeroParte: '', precioAprox: '' });
   errGeneral(''); pintarLineas(); setTimeout(() => { const i = document.querySelector('#cz-l-' + seq + ' input[data-campo="numeroParte"]'); if (i) i.focus(); }, 30);
 }
 /** Precio sugerido de la lista de VENTO (bajo pedido): solo administración lo puede cambiar.
@@ -1129,7 +1137,7 @@ async function editar(c) {
   $('cz-moto').value = c.moto || ''; $('cz-anio').value = c.anio || ''; $('cz-vigencia').value = vigIso(c.vigencia) || vigOmision(); $('cz-descuento').value = String(descGuardado(c.folio));
   lineas = (c.items || []).map(it => {
     const cant = Math.max(1, Math.min(9999, Math.floor(Number(it.cantidad)) || 1));
-    if (it.tipo === 'pedido') return { id: ++seq, tipo: 'pedido', sku: '', descripcion: it.descripcion || '', disponibilidad: 'Bajo pedido', seccion: sec, cantidad: cant, numeroParte: it.numeroParte || '', linkML: it.linkML || '', costoML: Number(it.costoML) > 0 ? String(it.costoML) : '', precioAprox: Number(it.precio) > 0 ? String(it.precio) : '' };
+    if (it.tipo === 'pedido') return { id: ++seq, tipo: 'pedido', sku: '', descripcion: it.descripcion || '', disponibilidad: 'Bajo pedido', seccion: it.seccion || sec, cantidad: cant, numeroParte: it.numeroParte || '', linkML: it.linkML || '', costoML: Number(it.costoML) > 0 ? String(it.costoML) : '', precioAprox: Number(it.precio) > 0 ? String(it.precio) : '' };
     const info = infoSku(it.sku);
     return { id: ++seq, tipo: 'catalogo', sku: String(it.sku || ''), descripcion: it.descripcion || (info && info.nombre) || '', disponibilidad: it.disponibilidad || 'En existencia', seccion: it.seccion || (info && seccionDe(info)) || sec, cantidad: cant, origen: it.origen || '', precioAprox: it.precioAprox && Number(it.precio) > 0 ? String(it.precio) : '' };
   });
@@ -1547,7 +1555,7 @@ async function cargarHistorial(pag) {
   if (!navigator.onLine) { info.textContent = 'Sin señal: el historial se consulta con conexión.'; if (!hist.length) lista.innerHTML = ''; return; }
   info.textContent = 'Cargando…';
   try {
-    const rs = await api('consultarCotizaciones', { filtros: { pagina: pag, estado: histEstado, texto: histTexto, app: 'maps' } });
+    const rs = await api('consultarCotizaciones', { filtros: { pagina: pag, estado: histEstado, texto: histTexto, app: 'maps', orden: 'recientes' } });
     if (!rs.success) { info.textContent = rs.message || 'No se pudo cargar el historial.'; return; }
     hist = soloMaps(rs.cotizaciones); histPag = rs.pagina || pag; histTotal = rs.total || 0; histPorPag = rs.porPagina || 30;
     info.textContent = histTotal ? histTotal + (histTotal === 1 ? ' cotización' : ' cotizaciones') + (histEstado ? ' · ' + histEstado : '') : 'No hay cotizaciones con ese filtro.';
@@ -1599,9 +1607,9 @@ function pintarHistorial() {
 const SUCURSALES_VENTO = ['CARABELA V1', 'CAUCEL VENTO', 'PISTE VENTO', 'TICUL VENTO', 'TIZIMIN VENTO', 'UMAN VENTO'];
 /** Líneas que viajan a la hoja de pedidos de Vento: bajo pedido con número de parte, en cotizaciones de VENTO o CARABELA (igual que el servidor). */
 function lineasVento(c) {
-  const ag = String((c && c.agencia) || '').trim().toUpperCase();
-  if (ag !== 'VENTO' && ag !== 'CARABELA') return [];
-  return ((c && c.items) || []).filter(it => it && it.tipo === 'pedido' && String(it.numeroParte || '').trim());
+  const ag = String((c && c.agencia) || '').trim().toUpperCase(), deVento = ag === 'VENTO' || ag === 'CARABELA';
+  // Con sección por partida (cotización mixta) manda la de la línea; sin ella, la agencia de la cotización.
+  return ((c && c.items) || []).filter(it => it && it.tipo === 'pedido' && String(it.numeroParte || '').trim() && (it.seccion ? String(it.seccion).toUpperCase() === 'VENTO' : deVento));
 }
 /** Bloque «Pedido a Vento» del panel de estado: se muestra al elegir Pedido. Según la cotización dice qué se enviará, que ya se envió o que no hay nada que enviar. */
 function bloquePedidoVentoHtml(c) {
@@ -1698,7 +1706,7 @@ async function listarParaHistorial(pagina, texto, estado) {
   if (!puedeUsarCotizador()) return { ok: false, mensaje: 'Tu cuenta no tiene permiso para cotizar.', cotizaciones: [], total: 0, pagina: 1, porPagina: 30 };
   if (!navigator.onLine) return { ok: false, mensaje: 'Sin señal: las cotizaciones se consultan con conexión.', cotizaciones: [], total: 0, pagina: 1, porPagina: 30 };
   try {
-    const rs = await api('consultarCotizaciones', { filtros: { pagina: pagina || 1, estado: estado || '', texto: texto || '', app: 'maps' } });
+    const rs = await api('consultarCotizaciones', { filtros: { pagina: pagina || 1, estado: estado || '', texto: texto || '', app: 'maps', orden: 'recientes' } });
     if (!rs.success) return { ok: false, mensaje: rs.message || 'No se pudieron cargar las cotizaciones.', cotizaciones: [], total: 0, pagina: 1, porPagina: 30 };
     sincronizarDatos();
     return { ok: true, cotizaciones: soloMaps(rs.cotizaciones), total: rs.total || 0, pagina: rs.pagina || pagina || 1, porPagina: rs.porPagina || 30 };
@@ -1910,7 +1918,19 @@ function enlazar() {
     else if (x.dataset.act === 'menos') { l.cantidad = Math.max(1, l.cantidad - 1); pintarLineas(); }
     else if (x.dataset.act === 'mas') { l.cantidad = Math.min(9999, l.cantidad + 1); if (limitarCantidad(l)) toast('Solo hay ' + l.cantidad + ' en ' + l.origen + '.'); pintarLineas(); }
   });
-  lin.addEventListener('change', e => { const s = e.target.closest('[data-act="origen"]'); if (!s) return; const l = lineas.find(q => q.id === Number(s.dataset.id)); if (l) { l.origen = s.value; limitarCantidad(l); pintarLineas(); } });
+  lin.addEventListener('change', e => {
+    const su = e.target.closest('[data-act="surte"]');
+    if (su) {
+      const l = lineas.find(q => q.id === Number(su.dataset.id));
+      if (l && puedeCotizarEn(su.value)) {
+        l.seccion = su.value; l.precioVento = 0; l.vnTexto = '';
+        if (su.value === 'VENTO' && String(l.numeroParte || '').trim().length >= 3) buscarParte(l.id, true);   // la lista de VENTO solo aplica a lo que surte VENTO
+        pintarLineas();
+      }
+      return;
+    }
+    const s = e.target.closest('[data-act="origen"]'); if (!s) return; const l = lineas.find(q => q.id === Number(s.dataset.id)); if (l) { l.origen = s.value; limitarCantidad(l); pintarLineas(); }
+  });
   lin.addEventListener('input', e => {
     const i = e.target.closest('[data-campo]'); if (!i) return; const l = lineas.find(q => q.id === Number(i.dataset.id)); if (!l) return;
     if (i.dataset.campo === 'precioAprox' && precioBloqueado(l)) { i.value = l.precioAprox; return; }   // precio sugerido de VENTO: solo administración

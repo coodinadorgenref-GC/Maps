@@ -4488,7 +4488,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '4-dic · v143';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '9-dic · v144';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -10256,7 +10256,9 @@ async function _traerNotasHistorialMaps(){
   _guardarMisVentasCache(histVentasMaps);
 }
 async function _traerCotizacionesHistorialMaps(pagina){
-  const rs = await window.Cotizador.listarParaHistorial(pagina, '', '');
+  const textoPedido = histTextoMaps.trim();
+  const rs = await window.Cotizador.listarParaHistorial(pagina, textoPedido, '');
+  if(textoPedido !== histTextoMaps.trim()) return;   // llegó tarde: ya se escribió otra cosa
   if(!rs.ok){ histCotMaps.mensaje = rs.mensaje || ''; return; }
   histCotMaps.mensaje = '';
   histCotMaps.lista = pagina > 1 ? histCotMaps.lista.concat(rs.cotizaciones) : rs.cotizaciones;
@@ -10296,7 +10298,11 @@ async function renderMisVentas(){
   let tBuscar = null;
   if(buscar) buscar.addEventListener('input', () => {
     clearTimeout(tBuscar);
-    tBuscar = setTimeout(() => { histTextoMaps = buscar.value; pintarHistorialMaps(false); }, 200);
+    tBuscar = setTimeout(async () => {
+      histTextoMaps = buscar.value; pintarHistorialMaps(false);
+      // Las cotizaciones se buscan en el servidor (folio, cliente, teléfono o ID): así aparecen aunque no estén en la página cargada.
+      if(quiereCot){ try{ await _traerCotizacionesHistorialMaps(1); }catch(err){ histCotMaps.mensaje = 'No se pudieron cargar las cotizaciones (revisa tu señal).'; } if(currentTab === 'misventas' && subTabMisVentas === sub) pintarHistorialMaps(false); }
+    }, 350);
   });
   cuerpo.addEventListener('click', manejarClicHistorialMaps);
 
@@ -10337,7 +10343,7 @@ function pintarHistorialMaps(esCache){
     if(coincide(v.cliente, v.folio, v.metodoPago)) items.push({ tipo: 'nota', t: new Date(v.fechaLocal).getTime() || 0, v: v, i: i });
   });
   if(quiereCot) histCotMaps.lista.forEach(c => {
-    if(coincide(c.cliente, c.folio, c.moto, c.vendedorNombre)) items.push({ tipo: 'cot', t: Date.parse(String(c.fecha || '').replace(' ', 'T')) || 0, c: c });
+    if(coincide(c.cliente, c.folio, c.moto, c.vendedorNombre, c.telefono, c.idCliente)) items.push({ tipo: 'cot', t: Date.parse(String(c.fecha || '').replace(' ', 'T')) || 0, c: c });
   });
   items.sort((a, b) => b.t - a.t);
 
