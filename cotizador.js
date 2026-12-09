@@ -174,6 +174,21 @@ function esBajajSku(sku) {
   return s ? s === 'BAJAJ' : (i.secciones.length === 1 && i.secciones[0] === 'BAJAJ');
 }
 const esBajajItem = it => !!it && (it.seccion ? it.seccion === 'BAJAJ' : esBajajSku(it.sku));
+/* ───────────── Descuento Suzuki (misma mecánica que Bajaj; hoja «DescuentosSuzuki», núcleo en index.html) ─────────────
+   Solo participan las piezas de la sección Suzuki que SALEN de SUZUKI TIZIMIN o SUZUKI VALLADOLID: lo traspasado desde otra sucursal no cuenta. */
+function esSkuDeSeccion(sku, sec) {
+  const i = infoSku(sku); if (!i) return false;
+  const s = seccionDe(i);
+  return s ? s === sec : (i.secciones.length === 1 && i.secciones[0] === sec);
+}
+const esOrigenSuzukiDesc = o => /^SUZUKI (TIZIMIN|VALLADOLID)$/.test(sinAcento(String(o || '').split(' · ')[0]).toUpperCase().replace(/\s+/g, ' ').trim());
+const esSuzukiDescItem = it => !!it && (it.seccion ? it.seccion === 'SUZUKI' : esSkuDeSeccion(it.sku, 'SUZUKI')) && esOrigenSuzukiDesc(it.origen);
+const esSuzukiDescSku = (sku, origen) => esSkuDeSeccion(sku, 'SUZUKI') && esOrigenSuzukiDesc(origen);
+function tierSuzuki(partidas) {
+  const base = Math.round(partidas.reduce((t, x) => t + x.lista * x.cant, 0) * 100) / 100;
+  const t = (typeof descSuzukiPara === 'function') ? descSuzukiPara(base) : { base: base, pct: 0, min: 0, sig: null, falta: 0, escalones: [] };
+  t.hay = partidas.length > 0; t.marca = 'Suzuki'; return t;
+}
 /** Pieza en liquidación a su precio de liquidación: no participa del descuento Bajaj. */
 const liqAplica = (sku, lista) => { const q = liqDe(sku); return q !== null && (!(lista > 0) || q < lista); };
 /** partidas: [{ lista, cant }] de piezas Bajaj con precio de lista y sin liquidación → escalón alcanzado. */
@@ -217,7 +232,30 @@ function tierForm() {
   });
   return tierBajaj(ps);
 }
+/** Escalón Suzuki de la cotización que se está capturando (solo piezas que salen de Suzuki Tizimín / Valladolid). */
+function tierFormSuzuki() {
+  const ps = [];
+  lineas.forEach(l => {
+    if (l.tipo !== 'catalogo' || secDeLinea(l) !== 'SUZUKI' || !(listaGC && listaGC[skuN(l.sku)])) return;
+    const cur = origenActual(l).cur; if (!cur || !esOrigenSuzukiDesc(cur.sucursal)) return;
+    const lista = arriba(listaGC[skuN(l.sku)].precio);
+    if (!(lista > 0) || liqAplica(l.sku, lista)) return;
+    ps.push({ lista: lista, cant: Number(l.cantidad) || 0 });
+  });
+  return tierSuzuki(ps);
+}
 const listaDeItem = it => (Number(it.precioLista) > 0 ? Number(it.precioLista) : Number(it.precio));
+/** Escalón Suzuki de una cotización ya valuada. */
+function tierItemsSuzuki(items) {
+  const ps = [];
+  (items || []).forEach(it => {
+    if (!it || it.tipo === 'pedido' || it.precioAprox === true || !String(it.sku || '').trim() || !esSuzukiDescItem(it)) return;
+    const lista = listaDeItem(it), cant = Number(it.cantidad);
+    if (!(lista > 0) || !(cant > 0) || liqAplica(it.sku, lista)) return;
+    ps.push({ lista: lista, cant: cant });
+  });
+  return tierSuzuki(ps);
+}
 /** Escalón de una cotización ya valuada (precio de lista de cada partida, aunque ya traiga la promoción aplicada). */
 function tierItems(items) {
   const ps = [];
@@ -230,21 +268,25 @@ function tierItems(items) {
   return tierBajaj(ps);
 }
 /** Aviso del descuento Bajaj (cotización y nota): escalón actual, cuánto falta para el siguiente y barra de avance. */
-function avisoBajajHtml(t) {
+function avisoDescHtml(t, marca) {
   if (!t || !t.hay || !t.escalones || !t.escalones.length) return '';
-  const titulo = t.pct > 0 ? 'Descuento Bajaj −' + fmtPct(t.pct) + '% aplicado' : 'Descuento Bajaj disponible';
-  let det = 'Compra Bajaj: ' + moneda(t.base) + '. ';
+  const titulo = t.pct > 0 ? 'Descuento ' + marca + ' −' + fmtPct(t.pct) + '% aplicado' : 'Descuento ' + marca + ' disponible';
+  let det = 'Compra ' + marca + ': ' + moneda(t.base) + '. ';
   if (t.sig) det += 'Con más de ' + moneda(t.sig.min) + ' tienes ' + fmtPct(t.sig.pct) + '% (te faltan ' + moneda(t.falta) + ').';
   else if (t.pct > 0) det += 'Ya tienes el descuento máximo.';
   const avance = t.sig ? Math.max(0, Math.min(100, Math.round(t.base / t.sig.min * 100))) : 100;
-  const barra = t.sig ? '<div class="cz-barra" role="progressbar" aria-label="Avance hacia el siguiente descuento Bajaj" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + avance + '"><span style="width:' + avance + '%"></span></div>' : '';
-  return '<b>' + IC.etiqueta + ' ' + esc(titulo) + '</b><div>' + esc(det) + '</div>' + barra + '<div class="cz-ayuda" style="margin:2px 0 0">No se suma a otras promociones: cada pieza queda con su mejor precio.</div>';
+  const barra = t.sig ? '<div class="cz-barra" role="progressbar" aria-label="Avance hacia el siguiente descuento ' + marca + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + avance + '"><span style="width:' + avance + '%"></span></div>' : '';
+  const solo = marca === 'Suzuki' ? '<div class="cz-ayuda" style="margin:2px 0 0">Aplica a piezas Suzuki que salen de SUZUKI TIZIMIN o SUZUKI VALLADOLID.</div>' : '';
+  return '<b>' + IC.etiqueta + ' ' + esc(titulo) + '</b><div>' + esc(det) + '</div>' + barra + solo + '<div class="cz-ayuda" style="margin:2px 0 0">No se suma a otras promociones: cada pieza queda con su mejor precio.</div>';
 }
+const avisoBajajHtml = t => avisoDescHtml(t, 'Bajaj');
+const avisoSuzukiHtml = t => avisoDescHtml(t, 'Suzuki');
 function pintarBajaj() {
   const el = $('cz-bajaj'); if (!el) return;
   const h = avisoBajajHtml(tierForm()); el.innerHTML = h; el.hidden = !h;
+  const es = $('cz-suzuki'); if (es) { const hs = avisoSuzukiHtml(tierFormSuzuki()); es.innerHTML = hs; es.hidden = !hs; }
 }
-const chipBajaj = pct => '<div class="cz-avisos"><span class="cz-chip cz-promo">' + IC.etiqueta + ' Descuento Bajaj −' + fmtPct(pct) + '%</span></div>';
+const chipBajaj = (pct, marca) => '<div class="cz-avisos"><span class="cz-chip cz-promo">' + IC.etiqueta + ' Descuento ' + (marca || 'Bajaj') + ' −' + fmtPct(pct) + '%</span></div>';
 
 /** El servidor devuelve la cotización valuada a precio de lista. Aquí se aplica a cada partida de catálogo la promoción o el
  *  mayoreo vigente según su cantidad, y el descuento escalonado Bajaj (el más bajo de los dos, nunca acumulados), y se
@@ -252,13 +294,13 @@ const chipBajaj = pct => '<div class="cz-avisos"><span class="cz-chip cz-promo">
  *  aplicarla dos veces da el mismo resultado (por eso guarda el precio de lista en precioLista). */
 function cotConPromos(cot) {
   if (!cot || !Array.isArray(cot.items)) return cot;
-  const tier = tierItems(cot.items), dx = cot.descuentoPct !== undefined ? _descPct(cot.descuentoPct) : descGuardado(cot.folio);
+  const tier = tierItems(cot.items), tierS = tierItemsSuzuki(cot.items), dx = cot.descuentoPct !== undefined ? _descPct(cot.descuentoPct) : descGuardado(cot.folio);
   let cambio = 0, hubo = false;
   const items = cot.items.map(it => {
     if (!it || it.tipo === 'pedido' || it.precioAprox === true || !String(it.sku || '').trim()) return it;
     const lista = listaDeItem(it), cant = Number(it.cantidad);
     if (!(lista > 0) || !(cant > 0)) return it;
-    const r = conDescExtra(conBajaj(precioConPromo(it.sku, cant, lista), lista, esBajajItem(it) ? tier.pct : 0), lista, dx);
+    const r = conDescExtra(conBajaj(precioConPromo(it.sku, cant, lista), lista, esBajajItem(it) ? tier.pct : (esSuzukiDescItem(it) ? tierS.pct : 0)), lista, dx);
     if (!r.oferta) return it;
     const importe = Math.round(r.valor * cant * 100) / 100, antes = Number(it.importe);
     const dif = importe - (isFinite(antes) ? antes : lista * cant);
@@ -548,6 +590,7 @@ const HTML = `
     </fieldset>
     <div class="cz-pie">
       <div class="cz-bajaj" id="cz-bajaj" hidden role="status" aria-live="polite"></div>
+      <div class="cz-bajaj" id="cz-suzuki" hidden role="status" aria-live="polite"></div>
       <div class="cz-total"><span>Total con IVA</span><span id="cz-total">$0.00</span></div>
       <p class="cz-aviso" id="cz-aviso" role="status"></p>
       <p class="cz-ayuda">Los campos con <span class="cz-req" aria-hidden="true">*</span> son obligatorios. El ID de cliente y la sección 2 (motocicleta y vigencia) son opcionales.</p>
@@ -719,8 +762,9 @@ function aplicarPrecioML(l) {
 function precioLinea(l) {
   if (l.tipo === 'catalogo' && listaGC && listaGC[skuN(l.sku)]) {
     const lista = arriba(listaGC[skuN(l.sku)].precio);
-    const r = conDescExtra(conBajaj(precioConPromo(l.sku, l.cantidad, lista), lista, secDeLinea(l) === 'BAJAJ' ? tierForm().pct : 0), lista, descActual());   // promoDe ya devuelve null si la promoción venció
-    return { valor: r.valor, lista: true, oferta: r.oferta, liquidacion: !!r.liquidacion, bajaj: r.bajaj || 0, descExtra: r.descExtra || 0 };
+    const sec = secDeLinea(l), pctM = sec === 'BAJAJ' ? tierForm().pct : (sec === 'SUZUKI' && esOrigenSuzukiDesc((origenActual(l).cur || {}).sucursal) ? tierFormSuzuki().pct : 0);
+    const r = conDescExtra(conBajaj(precioConPromo(l.sku, l.cantidad, lista), lista, pctM), lista, descActual());   // promoDe ya devuelve null si la promoción venció
+    return { valor: r.valor, lista: true, oferta: r.oferta, liquidacion: !!r.liquidacion, bajaj: r.bajaj || 0, marca: sec === 'SUZUKI' ? 'Suzuki' : 'Bajaj', descExtra: r.descExtra || 0 };
   }
   if (l.tipo === 'catalogo' && liqDe(l.sku) !== null) return { valor: liqDe(l.sku), lista: true, oferta: true, liquidacion: true };   // liquidación sin precio en la lista
   const a = Number(l.precioAprox); return a > 0 ? { valor: arriba(a), lista: false } : { valor: null, lista: false };
@@ -732,7 +776,7 @@ function actualizarImportes() {
     const p = precioLinea(l), el = $('cz-imp-' + l.id);
     if (p.valor === null) { sin++; if (el) el.textContent = '—'; } else { total += p.valor * l.cantidad; if (el) el.textContent = moneda(p.valor * l.cantidad); }
     const cu = $('cz-cu-' + l.id); if (cu && p.valor !== null) cu.textContent = moneda(p.valor) + ' c/u';
-    const bj = $('cz-bjw-' + l.id); if (bj) bj.innerHTML = p.descExtra ? chipDescExtra(p.descExtra) : (p.bajaj ? chipBajaj(p.bajaj) : '');
+    const bj = $('cz-bjw-' + l.id); if (bj) bj.innerHTML = p.descExtra ? chipDescExtra(p.descExtra) : (p.bajaj ? chipBajaj(p.bajaj, p.marca) : '');
   });
   $('cz-total').textContent = moneda(total);
   pintarBajaj();
@@ -780,7 +824,7 @@ function pintarLineas() {
         + '<div class="cz-campo"><label for="cz-co-' + l.id + '">Costo en Mercado Libre (con envío, si aplica)</label>'
         + '<input id="cz-co-' + l.id + '" data-id="' + l.id + '" data-campo="costoML" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(l.costoML || '') + '"' + (precioBloqueado(l) ? ' disabled' : '') + '>'
         + '<p class="cz-ayuda" id="cz-cod-' + l.id + '" role="status" aria-live="polite">' + esc(detalleML(l)) + '</p></div>' + disp + '</div>'
-      : '<div style="min-width:0"><div class="cz-desc">' + esc(l.descripcion || 'SKU ' + l.sku) + '</div><div class="cz-sku">' + esc(l.sku) + '</div>' + disp + avisoStock + avisosHtml(l.sku, true) + '<span id="cz-bjw-' + l.id + '">' + (p.bajaj ? chipBajaj(p.bajaj) : '') + '</span>' + origen + '</div>';
+      : '<div style="min-width:0"><div class="cz-desc">' + esc(l.descripcion || 'SKU ' + l.sku) + '</div><div class="cz-sku">' + esc(l.sku) + '</div>' + disp + avisoStock + avisosHtml(l.sku, true) + '<span id="cz-bjw-' + l.id + '">' + (p.bajaj ? chipBajaj(p.bajaj, p.marca) : '') + '</span>' + origen + '</div>';
     const precioHtml = (!ped && p.lista)
       ? '<div class="cz-ayuda" style="margin:0" id="cz-cu-' + l.id + '">' + moneda(p.valor) + ' c/u</div><div class="cz-imp" id="cz-imp-' + l.id + '">' + moneda(p.valor * l.cantidad) + '</div>'
       : '<div class="cz-campo" style="margin:0"><label for="cz-pa-' + l.id + '">' + (ped ? 'Precio aproximado' : 'Sin precio en lista: captura uno') + '</label><input id="cz-pa-' + l.id + '" data-id="' + l.id + '" data-campo="precioAprox" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(l.precioAprox) + '"' + (precioBloqueado(l) ? ' readonly aria-readonly="true" title="Precio sugerido de VENTO: solo administración lo puede cambiar"' : (mlActivo(l) ? ' readonly aria-readonly="true" title="Calculado desde el costo de Mercado Libre: borra el costo para capturar el precio a mano"' : '')) + '></div>'
@@ -1100,7 +1144,7 @@ function reiniciar() {
   $('cz-form').hidden = false; $('cz-listo').hidden = true; errGeneral(''); avisoTxt(''); mostrarErrores([]); $('cz-borrador').hidden = true; pintarRespaldo(); pintarLineas();
 }
 function sincronizarDatos() {
-  try { sincronizarPreciosCalculados(); sincronizarExistenciasCatalogo(); sincronizarPromociones(); sincronizarKits(); sincronizarDescuentosBajaj(); } catch (e) {}
+  try { sincronizarPreciosCalculados(); sincronizarExistenciasCatalogo(); sincronizarPromociones(); sincronizarKits(); sincronizarDescuentosBajaj(); sincronizarDescuentosSuzuki(); } catch (e) {}
 }
 function mostrar() {
   $('cz-overlay').hidden = false; document.body.style.overflow = 'hidden'; pintarSecciones();
@@ -1470,6 +1514,17 @@ function hojaCotizacionConstruir(jsPDF, cot, logo) {
             tb.escalones.forEach(e => lb.push('Compras Bajaj mayores a ' + moneda(e.min) + ': ' + fmtPct(e.pct) + '% de descuento'));
             lb.push('No acumulable con otras promociones.');
             promos.push({ cab: 'DESCUENTO POR COMPRA · MARCAS BAJAJ', sku: '', desc: '', l: lb });
+        }
+    } catch (e) {}
+    try {   // Descuento por compra Suzuki (solo piezas surtidas desde SUZUKI TIZIMIN / SUZUKI VALLADOLID)
+        const ts = tierItemsSuzuki(items);
+        if (ts.hay && ts.escalones.length) {
+            const ls = [];
+            if (ts.pct > 0) ls.push('Aplicado en esta compra: ' + fmtPct(ts.pct) + '% (compra Suzuki ' + moneda(ts.base) + ')');
+            ts.escalones.forEach(e => ls.push('Compras Suzuki mayores a ' + moneda(e.min) + ': ' + fmtPct(e.pct) + '% de descuento'));
+            ls.push('Aplica a piezas que salen de SUZUKI TIZIMIN o SUZUKI VALLADOLID.');
+            ls.push('No acumulable con otras promociones.');
+            promos.push({ cab: 'DESCUENTO POR COMPRA · MARCA SUZUKI', sku: '', desc: '', l: ls });
         }
     } catch (e) {}
     if (promos.length) {
@@ -1983,6 +2038,6 @@ function iniciar() {
   const orig = window.actualizarVisibilidadBotonVenta;   // Maps la llama al iniciar sesión: ahí se muestran u ocultan los botones
   if (typeof orig === 'function') window.actualizarVisibilidadBotonVenta = function () { const r = orig.apply(this, arguments); try { visibilidadBotones(); } catch (e) {} return r; };
 }
-window.Cotizador = { refrescar: refrescarPrecios, esBajajSku: esBajajSku, avisoBajajHtml: avisoBajajHtml, desdeNota: desdeNota, verCotizacion: cvAbrir, abrir: abrir, abrirHistorial: abrirHistorial, listarParaHistorial: listarParaHistorial, tarjetaCot: tarjetaCot, accionHistorial: accionHistorial, puede: puedeUsarCotizador, editar: editar, convertirEnNota: convertirEnNota, seccionesQueCotizo: seccionesQueCotizo, _universo: universo, _construirPdf: hojaCotizacionConstruir };
+window.Cotizador = { refrescar: refrescarPrecios, esBajajSku: esBajajSku, avisoBajajHtml: avisoBajajHtml, esSuzukiDescSku: esSuzukiDescSku, avisoSuzukiHtml: avisoSuzukiHtml, desdeNota: desdeNota, verCotizacion: cvAbrir, abrir: abrir, abrirHistorial: abrirHistorial, listarParaHistorial: listarParaHistorial, tarjetaCot: tarjetaCot, accionHistorial: accionHistorial, puede: puedeUsarCotizador, editar: editar, convertirEnNota: convertirEnNota, seccionesQueCotizo: seccionesQueCotizo, _universo: universo, _construirPdf: hojaCotizacionConstruir };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();

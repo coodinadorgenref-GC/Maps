@@ -1327,6 +1327,7 @@ html[data-theme="claro"] .text-dim, html[data-theme="claro"] .drawer-sub{ color:
 
     <div class="venta-pie">
       <div class="cz-bajaj" id="ventaDescBajaj" hidden role="status" aria-live="polite"></div>
+      <div class="cz-bajaj" id="ventaDescSuzuki" hidden role="status" aria-live="polite"></div>
       <div class="venta-total"><span>Total con IVA</span><span id="ventaTotalMostrado">$0.00</span></div>
       <p class="cz-ayuda">Los campos con <span class="cz-req" aria-hidden="true">*</span> son obligatorios. El ID de cliente y el teléfono son opcionales.</p>
       <div class="venta-error" id="ventaError" role="alert"></div>
@@ -4488,7 +4489,7 @@ let basePref = (() => {
   let v = null; try{ v = localStorage.getItem(BASE_KEY); } catch(e){}
   return (v === 'clasico' || v === 'positron' || v === 'satelite') ? v : 'liberty';
 })();
-const APP_BUILD = '9-dic · v144';   // sello para saber si el celular ya cargó la versión nueva de la app
+const APP_BUILD = '9-dic · v145';   // sello para saber si el celular ya cargó la versión nueva de la app
 let estadoBase = { fase: 'inicio', detalle: '' };
 let ultimoErrorGL = '';
 function textoEstadoBase(){
@@ -11133,6 +11134,7 @@ async function sincronizarPreciosRuta(){
   sincronizarPromociones();
   sincronizarKits();
   sincronizarDescuentosBajaj();
+  sincronizarDescuentosSuzuki();
   if(!SHEET_ENDPOINT || !navigator.onLine) return;
   try{
     const resp = await fetchConTimeout(`${SHEET_ENDPOINT}?recurso=precios`, undefined, 15000);
@@ -11550,24 +11552,27 @@ function escalonVigente(sku){
   return precio > 0 ? { min: min, precio: precio } : null;
 }
 let ultimoDescBajajVenta = null;
+let ultimoDescSuzukiVenta = null;
 function aplicarEscalonesVenta(){
   const esPedido = esVentaPedido();
   // 1) Qué trae cada partida (precio base, mayoreo y si cuenta para el descuento Bajaj)
   const partidas = ventaItemsActuales.map(function(it){
-    if (it.manual || it.liquidacion || it.precioEditado){ if(!it.liquidacion) it.mayoreo = false; it.descBajaj = 0; return null; }
+    if (it.manual || it.liquidacion || it.precioEditado){ if(!it.liquidacion) it.mayoreo = false; it.descBajaj = 0; it.descSuzuki = 0; return null; }
     const sku = String(it.sku || '').trim(); if (!sku) return null;
     const r = resolverProductoPorSku(sku, esPedido);
     if (!r || r.liquidacion) return null;
     const base = Number(r.precio) || 0;
     const esc = escalonVigente(sku);
     const p = Number(it.precio) || 0;
-    if (p !== base && p !== it._precioAuto && !(esc && p === esc.precio)){ it.precioEditado = true; it.mayoreo = false; it.descBajaj = 0; return null; } // lo cambió una persona
+    if (p !== base && p !== it._precioAuto && !(esc && p === esc.precio)){ it.precioEditado = true; it.mayoreo = false; it.descBajaj = 0; it.descSuzuki = 0; return null; } // lo cambió una persona
     // Descuento Bajaj: se mide sobre el precio de LISTA (igual que la cotización, para que el precio no cambie al pasar a nota)
     const lg = listaGC[normSkuMaps(sku)];
     const lista = (lg && Number(lg.precio) > 0) ? Math.ceil(Math.round(Number(lg.precio) * 100) / 100) : 0;
     let bajaj = false;
     try { bajaj = lista > 0 && !!(window.Cotizador && Cotizador.esBajajSku && Cotizador.esBajajSku(sku)); } catch(e){}
-    return { it: it, base: base, esc: esc, lista: lista, bajaj: bajaj };
+    let suzuki = false;   // solo si la pieza sale de SUZUKI TIZIMIN / SUZUKI VALLADOLID
+    try { suzuki = lista > 0 && !bajaj && !!(window.Cotizador && Cotizador.esSuzukiDescSku && Cotizador.esSuzukiDescSku(sku, it.origen)); } catch(e){}
+    return { it: it, base: base, esc: esc, lista: lista, bajaj: bajaj, suzuki: suzuki };
   });
   // 2) Escalón según la compra Bajaj a precio de lista
   let baseBajaj = 0, hay = false;
@@ -11575,20 +11580,30 @@ function aplicarEscalonesVenta(){
   const tier = descBajajPara(Math.round(baseBajaj * 100) / 100);
   tier.hay = hay;
   ultimoDescBajajVenta = tier;
+  let baseSuzuki = 0, haySuzuki = false;
+  partidas.forEach(function(x){ if (x && x.suzuki){ haySuzuki = true; baseSuzuki += x.lista * (Number(x.it.cantidad) || 0); } });
+  const tierS = descSuzukiPara(Math.round(baseSuzuki * 100) / 100);
+  tierS.hay = haySuzuki;
+  ultimoDescSuzukiVenta = tierS;
   // 3) Precio de cada partida: el más bajo entre su mayoreo/precio y el escalón (nunca se acumulan)
   partidas.forEach(function(x){
     if (!x) return;
     const it = x.it;
     const aplica = !!x.esc && (Number(it.cantidad) || 0) >= x.esc.min;
-    let precio = aplica ? x.esc.precio : x.base, bajaj = 0;
+    let precio = aplica ? x.esc.precio : x.base, bajaj = 0, suzuki = 0;
     if (x.bajaj && tier.pct > 0){
       const vb = precioDescBajaj(x.lista, tier.pct);
       if (vb < precio){ precio = vb; bajaj = tier.pct; }
     }
+    if (x.suzuki && tierS.pct > 0){
+      const vs = precioDescBajaj(x.lista, tierS.pct);
+      if (vs < precio){ precio = vs; suzuki = tierS.pct; }
+    }
     it.precio = precio;
     it._precioAuto = precio;
-    it.mayoreo = aplica && !bajaj;
+    it.mayoreo = aplica && !bajaj && !suzuki;
     it.descBajaj = bajaj;
+    it.descSuzuki = suzuki;
   });
 }
 function pintarAvisoBajajVenta(){
@@ -11596,6 +11611,12 @@ function pintarAvisoBajajVenta(){
   let h = '';
   try { h = (window.Cotizador && Cotizador.avisoBajajHtml && ultimoDescBajajVenta) ? Cotizador.avisoBajajHtml(ultimoDescBajajVenta) : ''; } catch(e){}
   el.innerHTML = h; el.hidden = !h;
+  const es = document.getElementById('ventaDescSuzuki');
+  if (es){
+    let hs = '';
+    try { hs = (window.Cotizador && Cotizador.avisoSuzukiHtml && ultimoDescSuzukiVenta) ? Cotizador.avisoSuzukiHtml(ultimoDescSuzukiVenta) : ''; } catch(e){}
+    es.innerHTML = hs; es.hidden = !hs;
+  }
 }
 function actualizarTotalVenta(){
   aplicarEscalonesVenta();
@@ -11615,7 +11636,7 @@ function actualizarImportesVenta(){
       const pu = fila.querySelector('[data-pu]');
       if (pu) pu.textContent = '$' + (Number(it.precio) || 0).toFixed(2);
       const esc = (it.manual || it.liquidacion || it.precioEditado) ? null : escalonVigente(it.sku);
-      const txt = it.kit ? ('🧰 Kit ' + it.kit + (it.kitPct ? ' · −' + it.kitPct + '%' : '')) : it.descBajaj ? ('✓ Descuento Bajaj −' + it.descBajaj + '%') : it.mayoreo ? '✓ Precio de mayoreo' : (esc ? ('Desde ' + esc.min + ' pzs: $' + esc.precio.toFixed(2) + ' c/u') : '');
+      const txt = it.kit ? ('🧰 Kit ' + it.kit + (it.kitPct ? ' · −' + it.kitPct + '%' : '')) : it.descBajaj ? ('✓ Descuento Bajaj −' + it.descBajaj + '%') : it.descSuzuki ? ('✓ Descuento Suzuki −' + it.descSuzuki + '%') : it.mayoreo ? '✓ Precio de mayoreo' : (esc ? ('Desde ' + esc.min + ' pzs: $' + esc.precio.toFixed(2) + ' c/u') : '');
       let tag = fila.querySelector('.vv-mayo');
       if (txt){
         if (!tag){
@@ -11746,6 +11767,54 @@ async function sincronizarDescuentosBajaj(){
   } catch(e){ /* sin señal: se queda con la copia local */ }
 }
 sincronizarDescuentosBajaj();
+
+/* ---------- Descuento por compra SUZUKI (hoja "DescuentosSuzuki") ----------
+   Misma regla que Bajaj, pero solo cuentan las piezas de la sección Suzuki que SALEN de SUZUKI TIZIMIN o SUZUKI VALLADOLID
+   (lo que se traspasa desde otra sucursal no participa). Mayor a $5,000 (con IVA, a precio de lista) → 5 %. Los escalones
+   viven en la hoja (montoMinimo, porcentaje, activo, vigenteDesde, vigenteHasta). No se acumula con promoción ni mayoreo. */
+const DESC_SUZUKI_KEY = 'gc_desc_suzuki_v1';
+const DESC_SUZUKI_DEFECTO = [ { montoMinimo: 5000, porcentaje: 5 } ]; // solo mientras la hoja no responde
+let descSuzukiCache = null;
+try { const c = JSON.parse(localStorage.getItem(DESC_SUZUKI_KEY) || 'null'); if (c && Array.isArray(c.datos)) descSuzukiCache = c.datos; } catch(e){}
+almacenGC.cargar(DESC_SUZUKI_KEY, function(c){
+  if (!c || !Array.isArray(c.datos) || descSuzukiCache !== null) return;
+  descSuzukiCache = c.datos; avisarCotizador();
+});
+function escalonesDescSuzuki(){
+  const fuente = Array.isArray(descSuzukiCache) ? descSuzukiCache : DESC_SUZUKI_DEFECTO;
+  return fuente.filter(function(e){
+    if (!e) return false;
+    const t = String(e.activo != null ? e.activo : '').trim().toUpperCase();
+    return t !== 'NO' && t !== '0' && t !== 'FALSE' && promoVigente(e);
+  }).map(function(e){ return { min: _numEsp(e.montoMinimo), pct: _pctDescBajaj(e.porcentaje) }; })
+    .filter(function(e){ return e.min > 0 && e.pct > 0 && e.pct < 100; })
+    .sort(function(a, b){ return a.min - b.min; });
+}
+/** base = compra Suzuki (solo piezas que salen de Suzuki Tizimín / Valladolid) a precio de lista con IVA. */
+function descSuzukiPara(base){
+  const esc = escalonesDescSuzuki(); base = Number(base) || 0;
+  let act = null, sig = null;
+  esc.forEach(function(e){ if (base > e.min && (!act || e.pct > act.pct)) act = e; });
+  esc.forEach(function(e){ if (base <= e.min && e.pct > (act ? act.pct : 0) && (!sig || e.min < sig.min)) sig = e; });
+  return { base: base, pct: act ? act.pct : 0, min: act ? act.min : 0, sig: sig,
+           falta: sig ? Math.round((sig.min - base + 0.01) * 100) / 100 : 0, escalones: esc };
+}
+async function sincronizarDescuentosSuzuki(){
+  if (!SHEET_ENDPOINT || !navigator.onLine) return;
+  try {
+    const resp = await fetchConTimeout(SHEET_ENDPOINT + '?recurso=descuentosSuzuki', undefined, 15000);
+    const lista = await resp.json();
+    if (!Array.isArray(lista)) return;
+    const ok = lista.filter(function(x){ return x && 'montoMinimo' in x && 'porcentaje' in x; });
+    // Si el servidor aún no conoce este recurso devuelve otra hoja: se ignora y se conserva lo que ya había.
+    if (lista.length && !ok.length) return;
+    descSuzukiCache = ok;
+    almacenGC.guardar(DESC_SUZUKI_KEY, { t: Date.now(), datos: ok });
+    avisarCotizador();
+    if (!document.getElementById('ventaOverlay').hidden) renderizarItemsVenta();
+  } catch(e){ /* sin señal: se queda con la copia local */ }
+}
+sincronizarDescuentosSuzuki();
 
 function _kitCalcular(kit, esPedido, cants){
   const pct = _kitPct(kit); cants = cants || {};
