@@ -174,6 +174,11 @@ function esBajajSku(sku) {
   return s ? s === 'BAJAJ' : (i.secciones.length === 1 && i.secciones[0] === 'BAJAJ');
 }
 const esBajajItem = it => !!it && (it.seccion ? it.seccion === 'BAJAJ' : esBajajSku(it.sku));
+/** Aceites Bajaj: precio fijo. Se identifican SOLO por esta lista de SKU (nunca por el nombre). No reciben descuento por compra ni descuento
+ *  adicional (sí su promoción / mayoreo, si la tienen) y no suman al monto del escalón. */
+const SKU_PRECIO_FIJO = ['12628', '9687', '11611', '19599', '31580', '28988', '28987'];
+const esAceiteBajajSku = sku => SKU_PRECIO_FIJO.indexOf(skuN(sku)) !== -1;
+const esAceiteBajajItem = it => !!it && esAceiteBajajSku(it.sku);
 /* ───────────── Descuento Suzuki (misma mecánica que Bajaj; hoja «DescuentosSuzuki», núcleo en index.html) ─────────────
    Solo participan las piezas de la sección Suzuki que SALEN de SUZUKI TIZIMIN o SUZUKI VALLADOLID: lo traspasado desde otra sucursal no cuenta. */
 function esSkuDeSeccion(sku, sec) {
@@ -197,7 +202,8 @@ function tierBajaj(partidas) {
   const t = (typeof descBajajPara === 'function') ? descBajajPara(base) : { base: base, pct: 0, min: 0, sig: null, falta: 0, escalones: [] };
   t.hay = partidas.length > 0; return t;
 }
-/** Con el descuento Bajaj la partida queda con el precio más bajo entre su promoción/mayoreo y el escalón (nunca se acumulan). */
+/** Promoción / mayoreo y descuento por compra nunca se acumulan: la pieza queda con el precio más bajo para el cliente entre su promoción/mayoreo
+ *  y el escalón (calculado sobre el precio de LISTA). Las piezas con promoción sí cuentan a precio de lista para alcanzar el escalón. */
 function conBajaj(r, lista, pct) {
   if (!(pct > 0) || r.liquidacion) return r;
   const vb = precioDescBajaj(lista, pct);
@@ -225,7 +231,7 @@ const chipDescExtra = pct => '<div class="cz-avisos"><span class="cz-chip cz-pro
 function tierForm() {
   const ps = [];
   lineas.forEach(l => {
-    if (l.tipo !== 'catalogo' || secDeLinea(l) !== 'BAJAJ' || !(listaGC && listaGC[skuN(l.sku)])) return;
+    if (l.tipo !== 'catalogo' || secDeLinea(l) !== 'BAJAJ' || !(listaGC && listaGC[skuN(l.sku)]) || esAceiteBajajSku(l.sku)) return;
     const lista = arriba(listaGC[skuN(l.sku)].precio);
     if (!(lista > 0) || liqAplica(l.sku, lista)) return;
     ps.push({ lista: lista, cant: Number(l.cantidad) || 0 });
@@ -260,7 +266,7 @@ function tierItemsSuzuki(items) {
 function tierItems(items) {
   const ps = [];
   (items || []).forEach(it => {
-    if (!it || it.tipo === 'pedido' || it.precioAprox === true || !String(it.sku || '').trim() || !esBajajItem(it)) return;
+    if (!it || it.tipo === 'pedido' || it.precioAprox === true || !String(it.sku || '').trim() || !esBajajItem(it) || esAceiteBajajItem(it)) return;
     const lista = listaDeItem(it), cant = Number(it.cantidad);
     if (!(lista > 0) || !(cant > 0) || liqAplica(it.sku, lista)) return;
     ps.push({ lista: lista, cant: cant });
@@ -300,7 +306,8 @@ function cotConPromos(cot) {
     if (!it || it.tipo === 'pedido' || it.precioAprox === true || !String(it.sku || '').trim()) return it;
     const lista = listaDeItem(it), cant = Number(it.cantidad);
     if (!(lista > 0) || !(cant > 0)) return it;
-    const r = conDescExtra(conBajaj(precioConPromo(it.sku, cant, lista), lista, esBajajItem(it) ? tier.pct : (esSuzukiDescItem(it) ? tierS.pct : 0)), lista, dx);
+    const aceite = esAceiteBajajItem(it);   // precio fijo: solo promoción / mayoreo
+    const r = conDescExtra(conBajaj(precioConPromo(it.sku, cant, lista), lista, aceite ? 0 : (esBajajItem(it) ? tier.pct : (esSuzukiDescItem(it) ? tierS.pct : 0))), lista, aceite ? 0 : dx);
     if (!r.oferta) return it;
     const importe = Math.round(r.valor * cant * 100) / 100, antes = Number(it.importe);
     const dif = importe - (isFinite(antes) ? antes : lista * cant);
@@ -762,8 +769,8 @@ function aplicarPrecioML(l) {
 function precioLinea(l) {
   if (l.tipo === 'catalogo' && listaGC && listaGC[skuN(l.sku)]) {
     const lista = arriba(listaGC[skuN(l.sku)].precio);
-    const sec = secDeLinea(l), pctM = sec === 'BAJAJ' ? tierForm().pct : (sec === 'SUZUKI' && esOrigenSuzukiDesc((origenActual(l).cur || {}).sucursal) ? tierFormSuzuki().pct : 0);
-    const r = conDescExtra(conBajaj(precioConPromo(l.sku, l.cantidad, lista), lista, pctM), lista, descActual());   // promoDe ya devuelve null si la promoción venció
+    const sec = secDeLinea(l), aceite = esAceiteBajajSku(l.sku), pctM = aceite ? 0 : sec === 'BAJAJ' ? tierForm().pct : (sec === 'SUZUKI' && esOrigenSuzukiDesc((origenActual(l).cur || {}).sucursal) ? tierFormSuzuki().pct : 0);
+    const r = conDescExtra(conBajaj(precioConPromo(l.sku, l.cantidad, lista), lista, pctM), lista, aceite ? 0 : descActual());   // promoDe ya devuelve null si la promoción venció
     return { valor: r.valor, lista: true, oferta: r.oferta, liquidacion: !!r.liquidacion, bajaj: r.bajaj || 0, marca: sec === 'SUZUKI' ? 'Suzuki' : 'Bajaj', descExtra: r.descExtra || 0 };
   }
   if (l.tipo === 'catalogo' && liqDe(l.sku) !== null) return { valor: liqDe(l.sku), lista: true, oferta: true, liquidacion: true };   // liquidación sin precio en la lista
@@ -2038,6 +2045,6 @@ function iniciar() {
   const orig = window.actualizarVisibilidadBotonVenta;   // Maps la llama al iniciar sesión: ahí se muestran u ocultan los botones
   if (typeof orig === 'function') window.actualizarVisibilidadBotonVenta = function () { const r = orig.apply(this, arguments); try { visibilidadBotones(); } catch (e) {} return r; };
 }
-window.Cotizador = { refrescar: refrescarPrecios, esBajajSku: esBajajSku, avisoBajajHtml: avisoBajajHtml, esSuzukiDescSku: esSuzukiDescSku, avisoSuzukiHtml: avisoSuzukiHtml, desdeNota: desdeNota, verCotizacion: cvAbrir, abrir: abrir, abrirHistorial: abrirHistorial, listarParaHistorial: listarParaHistorial, tarjetaCot: tarjetaCot, accionHistorial: accionHistorial, puede: puedeUsarCotizador, editar: editar, convertirEnNota: convertirEnNota, seccionesQueCotizo: seccionesQueCotizo, _universo: universo, _construirPdf: hojaCotizacionConstruir };
+window.Cotizador = { refrescar: refrescarPrecios, esBajajSku: esBajajSku, esAceiteBajajSku: esAceiteBajajSku, avisoBajajHtml: avisoBajajHtml, esSuzukiDescSku: esSuzukiDescSku, avisoSuzukiHtml: avisoSuzukiHtml, desdeNota: desdeNota, verCotizacion: cvAbrir, abrir: abrir, abrirHistorial: abrirHistorial, listarParaHistorial: listarParaHistorial, tarjetaCot: tarjetaCot, accionHistorial: accionHistorial, puede: puedeUsarCotizador, editar: editar, convertirEnNota: convertirEnNota, seccionesQueCotizo: seccionesQueCotizo, _universo: universo, _construirPdf: hojaCotizacionConstruir };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();

@@ -11568,10 +11568,11 @@ function aplicarEscalonesVenta(){
     // Descuento Bajaj: se mide sobre el precio de LISTA (igual que la cotización, para que el precio no cambie al pasar a nota)
     const lg = listaGC[normSkuMaps(sku)];
     const lista = (lg && Number(lg.precio) > 0) ? Math.ceil(Math.round(Number(lg.precio) * 100) / 100) : 0;
-    let bajaj = false;
-    try { bajaj = lista > 0 && !!(window.Cotizador && Cotizador.esBajajSku && Cotizador.esBajajSku(sku)); } catch(e){}
+    let bajaj = false, aceite = false;
+    try { aceite = !!(window.Cotizador && Cotizador.esAceiteBajajSku && Cotizador.esAceiteBajajSku(sku)); } catch(e){}   // aceites de precio fijo (lista de SKU): sin descuento por compra y no suman al escalón
+    try { bajaj = lista > 0 && !aceite && !!(window.Cotizador && Cotizador.esBajajSku && Cotizador.esBajajSku(sku)); } catch(e){}
     let suzuki = false;   // solo si la pieza sale de SUZUKI TIZIMIN / SUZUKI VALLADOLID
-    try { suzuki = lista > 0 && !bajaj && !!(window.Cotizador && Cotizador.esSuzukiDescSku && Cotizador.esSuzukiDescSku(sku, it.origen)); } catch(e){}
+    try { suzuki = lista > 0 && !bajaj && !aceite && !!(window.Cotizador && Cotizador.esSuzukiDescSku && Cotizador.esSuzukiDescSku(sku, it.origen)); } catch(e){}
     return { it: it, base: base, esc: esc, lista: lista, bajaj: bajaj, suzuki: suzuki };
   });
   // 2) Escalón según la compra Bajaj a precio de lista
@@ -11585,7 +11586,8 @@ function aplicarEscalonesVenta(){
   const tierS = descSuzukiPara(Math.round(baseSuzuki * 100) / 100);
   tierS.hay = haySuzuki;
   ultimoDescSuzukiVenta = tierS;
-  // 3) Precio de cada partida: el más bajo entre su mayoreo/precio y el escalón (nunca se acumulan)
+  // 3) Precio de cada partida: promoción/mayoreo y descuento por compra NO se acumulan: queda el precio más bajo para el cliente.
+  //    Las piezas con promoción cuentan a precio de lista para alcanzar el escalón. Los aceites de precio fijo quedan fuera (bajaj = false).
   partidas.forEach(function(x){
     if (!x) return;
     const it = x.it;
